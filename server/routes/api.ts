@@ -6,6 +6,7 @@ import type { Request, Response, NextFunction } from 'express';
 import {
   GENRE_OPTIONS,
   fetchChapterDetail,
+  fetchDailyFeaturedSeries,
   fetchMangaDetail,
   fetchMangaList,
   searchManga,
@@ -187,6 +188,21 @@ export function createApiRouter() {
   });
 
   // --- Catalog Endpoints ---
+  router.get('/featured', async (req: Request, res: Response) => {
+    try {
+      const origin = req.query.origin === 'manhwa' ? 'manhwa' : 'manga';
+      const data = await fetchDailyFeaturedSeries(origin);
+      res.setHeader(
+        'Cache-Control',
+        'public, max-age=300, s-maxage=900, stale-while-revalidate=3600'
+      );
+      res.json(data);
+    } catch (err) {
+      console.error('GET /api/featured error:', err);
+      res.status(502).json({ message: 'Unable to load daily featured series right now.' });
+    }
+  });
+
   router.get('/mangaList', async (req: Request, res: Response) => {
     try {
       const page = Number(req.query.page ?? 1);

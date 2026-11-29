@@ -165,6 +165,29 @@ export const mangaApi = {
     });
   },
 
+  getFeatured: async (origin: 'manga' | 'manhwa' = 'manga') => {
+    const key = `featured:daily:${origin}`;
+    return cachedClientGet<{ featured: MangaListResponse['mangaList'][number] | null; window: '24h' | '72h' | 'popular' }>(
+      key,
+      5 * 60_000,
+      async () => {
+        const res = await api.get<{
+          featured: MangaListResponse['mangaList'][number] | null;
+          window: '24h' | '72h' | 'popular';
+        }>('/featured', { params: { origin } });
+        return {
+          ...res.data,
+          featured: res.data.featured
+            ? {
+                ...res.data.featured,
+                image: resolveMediaUrl(res.data.featured.image),
+              }
+            : null,
+        };
+      }
+    );
+  },
+
   getList: (params: CatalogListParams = {}) => fetchCatalogList('manga', params),
 
   getManhwaList: (params: CatalogListParams = {}) => fetchCatalogList('manhwa', params),

@@ -16,7 +16,7 @@ interface CatalogViewProps {
 
 const ORIGIN_COPY = {
   manga: {
-    featuredBadge: 'Featured Series',
+    featuredBadge: 'Most Read Today',
     metricUnit: 'follows',
     fallbackDescription: 'Explore chapters and artwork from this series.',
     searchPlaceholder: undefined,
@@ -27,8 +27,8 @@ const ORIGIN_COPY = {
     emptyMessage: 'No manga found for the selected filters.',
   },
   manhwa: {
-    featuredBadge: 'Featured Manhwa',
-    metricUnit: 'views',
+    featuredBadge: 'Most Read Manhwa Today',
+    metricUnit: 'follows',
     fallbackDescription:
       'Full-color Korean manhwa chapters ready to read in vertical strip or single-page mode.',
     searchPlaceholder: 'Search manhwa, webtoons, or titles...',
@@ -61,10 +61,29 @@ export default function CatalogView({ origin }: CatalogViewProps) {
   const category = searchParams.get('category') || 'all';
 
   const [items, setItems] = useState<MangaListItem[]>([]);
+  const [dailyFeatured, setDailyFeatured] = useState<MangaListItem | null>(null);
   const [metaData, setMetaData] = useState<MangaListMetaData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const requestSeqRef = useRef(0);
+
+  useEffect(() => {
+    let active = true;
+    setDailyFeatured(null);
+    mangaApi
+      .getFeatured(origin)
+      .then(({ data }) => {
+        if (active && data.featured) {
+          setDailyFeatured(data.featured);
+        }
+      })
+      .catch(() => {
+        // Gracefully falls back to top catalog item below
+      });
+    return () => {
+      active = false;
+    };
+  }, [origin]);
 
   const loadCatalog = useCallback(async () => {
     const requestId = ++requestSeqRef.current;
@@ -116,7 +135,8 @@ export default function CatalogView({ origin }: CatalogViewProps) {
     setSearchParams(next);
   };
 
-  const featured = page === 1 && category === 'all' && items.length > 0 ? items[0] : null;
+  const featured =
+    page === 1 && category === 'all' ? dailyFeatured || items[0] || null : null;
   const totalPages = metaData?.totalStories
     ? Math.max(1, Math.ceil(metaData.totalStories / 24))
     : Math.max(1, metaData?.totalPages || 1);
