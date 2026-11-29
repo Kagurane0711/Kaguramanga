@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ShieldCheck, X } from 'lucide-react';
+import { ExternalLink, ShieldCheck, X } from 'lucide-react';
 import { toast } from 'react-toastify';
 import useUsers from '../store/users.ts';
 
@@ -9,15 +9,27 @@ interface LoginModalProps {
   onSuccess?: () => void;
 }
 
+function isTopLevelWindow(): boolean {
+  try {
+    return window.self === window.top;
+  } catch {
+    return false;
+  }
+}
+
 export default function LoginModal({ open, onClose, onSuccess }: LoginModalProps) {
-  const { user, signInWithGoogle } = useUsers();
+  const { user, signInWithGoogle, signInWithGoogleRedirect } = useUsers();
   const [submitting, setSubmitting] = useState(false);
+  const [popupBlocked, setPopupBlocked] = useState(false);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const completedInModalRef = useRef(false);
 
   // Close automatically if the user is already signed in when opening
   useEffect(() => {
     if (!open) {
       completedInModalRef.current = false;
+      setPopupBlocked(false);
+      setErrorMessage(null);
       return;
     }
     if (user && !completedInModalRef.current) {
@@ -50,8 +62,12 @@ export default function LoginModal({ open, onClose, onSuccess }: LoginModalProps
 
   if (!open) return null;
 
+  const canUseRedirectFallback = isTopLevelWindow();
+
   const handleGoogleSignIn = async () => {
     setSubmitting(true);
+    setPopupBlocked(false);
+    setErrorMessage(null);
     try {
       completedInModalRef.current = true;
       await signInWithGoogle();
@@ -64,14 +80,39 @@ export default function LoginModal({ open, onClose, onSuccess }: LoginModalProps
     } catch (err) {
       completedInModalRef.current = false;
       const code = (err as { code?: string })?.code;
-      if (code === 'auth/popup-closed-by-user') {
+      if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
         toast.info('Sign-in canceled.');
       } else if (code === 'auth/popup-blocked') {
-        toast.error('Please allow pop-ups in your browser to sign in with Google.');
+        setPopupBlocked(true);
+        setErrorMessage(
+          canUseRedirectFallback
+            ? 'Your browser blocked the Google sign-in pop-up. Allow pop-ups for this site or use redirect sign-in below.'
+            : 'Please allow pop-ups in your browser to sign in with Google.'
+        );
+      } else if (code === 'auth/unauthorized-domain') {
+        const host = window.location.hostname;
+        setErrorMessage(
+          `This domain (${host}) is not authorized in Firebase Authentication yet. Add "${host}" under Firebase Console → Authentication → Settings → Authorized domains.`
+        );
       } else {
-        toast.error(err instanceof Error ? err.message : 'Unable to sign in right now.');
+        const msg = err instanceof Error ? err.message : 'Unable to sign in right now.';
+        setErrorMessage(msg);
+        toast.error(msg);
       }
     } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleRedirectSignIn = async () => {
+    setSubmitting(true);
+    setErrorMessage(null);
+    try {
+      await signInWithGoogleRedirect();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Unable to start redirect sign-in.';
+      setErrorMessage(msg);
+      toast.error(msg);
       setSubmitting(false);
     }
   };
@@ -93,7 +134,7 @@ export default function LoginModal({ open, onClose, onSuccess }: LoginModalProps
           <div className="flex items-center justify-between gap-3">
             <div className="font-display text-lg font-extrabold tracking-tight text-zinc-950 dark:text-zinc-50 inline-flex items-center gap-2">
               <img
-                src="/assets/aistudio/Code_Generated_Image_2__522eac25.png"
+                src="/logo.png"
                 alt=""
                 aria-hidden="true"
                 className="w-6 h-6 rounded-md object-cover shrink-0"
@@ -138,6 +179,28 @@ export default function LoginModal({ open, onClose, onSuccess }: LoginModalProps
             </svg>
             <span>{submitting ? 'Signing in...' : 'Continue with Google'}</span>
           </button>
+
+          {errorMessage && (
+            <div
+              role="alert"
+              className="rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900/70 p-3.5 space-y-3"
+            >
+              <p className="text-xs text-rose-700 dark:text-rose-300 leading-relaxed">
+                {errorMessage}
+              </p>
+              {popupBlocked && canUseRedirectFallback && (
+                <button
+                  type="button"
+                  disabled={submitting}
+                  onClick={() => void handleRedirectSignIn()}
+                  className="w-full inline-flex items-center justify-center gap-2 py-2 px-3 text-xs font-semibold text-rose-700 dark:text-rose-200 bg-white dark:bg-zinc-900 hover:bg-rose-100 dark:hover:bg-rose-950/70 border border-rose-300 dark:border-rose-800 rounded-lg transition-colors disabled:opacity-50 cursor-pointer"
+                >
+                  <ExternalLink className="w-3.5 h-3.5" />
+                  <span>Sign in with Redirect (No Pop-up)</span>
+                </button>
+              )}
+            </div>
+          )}
 
           <div className="flex items-start gap-2.5 p-3.5 rounded-xl bg-zinc-50 dark:bg-[#111114] amoled:bg-[#0e0e11] border border-zinc-200/80 dark:border-zinc-800 amoled:border-zinc-900">
             <ShieldCheck className="w-4 h-4 text-rose-600 dark:text-rose-500 shrink-0 mt-0.5" />

@@ -1,9 +1,11 @@
 import { create } from 'zustand';
 import {
   deleteUser,
+  getRedirectResult,
   onAuthStateChanged,
   reauthenticateWithPopup,
   signInWithPopup,
+  signInWithRedirect,
   signOut as firebaseSignOut,
   type User as FirebaseUser,
 } from 'firebase/auth';
@@ -237,6 +239,7 @@ interface UsersState {
   loggedIn: boolean;
   initAuth: () => void;
   signInWithGoogle: () => Promise<User>;
+  signInWithGoogleRedirect: () => Promise<void>;
   toggleBookmark: (item: {
     manga_id: string;
     title: string;
@@ -264,6 +267,19 @@ const useUsers = create<UsersState>((set, get) => ({
 
   initAuth: () => {
     if (authUnsubscribe) return;
+
+    void getRedirectResult(auth)
+      .then(async (result) => {
+        if (!result?.user) return;
+        if (!result.user.emailVerified) {
+          await firebaseSignOut(auth);
+          return;
+        }
+        await ensureUserProfileDocuments(result.user);
+      })
+      .catch((err) => {
+        console.error('Firebase redirect sign-in error:', err);
+      });
 
     authUnsubscribe = onAuthStateChanged(auth, (fbUser) => {
       if (isDeletingAccount) return;
@@ -371,6 +387,10 @@ const useUsers = create<UsersState>((set, get) => ({
     const mapped = mapFirebaseUser(fbUser);
     set({ user: mapped, loggedIn: true, authReady: true });
     return mapped;
+  },
+
+  signInWithGoogleRedirect: async () => {
+    await signInWithRedirect(auth, googleProvider);
   },
 
   toggleBookmark: async (item) => {

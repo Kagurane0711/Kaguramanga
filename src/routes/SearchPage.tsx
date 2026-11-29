@@ -5,6 +5,7 @@ import Navbar from '../components/Navbar.tsx';
 import Footer from '../components/Footer.tsx';
 import MangaCard from '../components/MangaCard.tsx';
 import SearchBar from '../components/SearchBar.tsx';
+import CatalogSkeletonGrid from '../components/CatalogSkeletonGrid.tsx';
 import { mangaApi } from '../services/api.ts';
 import type { MangaListItem } from '../types/manga.ts';
 
@@ -66,20 +67,7 @@ export default function SearchPage() {
             </p>
           </div>
         ) : loading ? (
-          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-4">
-            {Array.from({ length: 12 }).map((_, idx) => (
-              <div
-                key={idx}
-                className="bg-white dark:bg-[#18181b] amoled:bg-black border border-zinc-200 dark:border-zinc-800 amoled:border-zinc-900 rounded-xl overflow-hidden animate-pulse"
-              >
-                <div className="aspect-[3/4] bg-zinc-200 dark:bg-zinc-800 amoled:bg-zinc-900" />
-                <div className="p-3.5 space-y-2">
-                  <div className="h-4 bg-zinc-200 dark:bg-zinc-800 amoled:bg-zinc-900 rounded w-3/4" />
-                  <div className="h-3 bg-zinc-100 dark:bg-zinc-800/60 amoled:bg-zinc-900/70 rounded w-1/2" />
-                </div>
-              </div>
-            ))}
-          </div>
+          <CatalogSkeletonGrid />
         ) : results.length === 0 ? (
           <div className="bg-white dark:bg-[#18181b] amoled:bg-black border border-zinc-200 dark:border-zinc-800 amoled:border-zinc-900 rounded-xl p-12 text-center">
             <p className="text-sm font-medium text-zinc-800 dark:text-zinc-200">

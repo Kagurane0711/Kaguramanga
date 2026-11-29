@@ -105,6 +105,58 @@ function syncListTotals(filterKey: string, data: MangaListResponse): MangaListRe
   };
 }
 
+interface CatalogListParams {
+  page?: number;
+  type?: string;
+  state?: string;
+  category?: string;
+}
+
+async function fetchCatalogList(
+  origin: 'manga' | 'manhwa',
+  params: CatalogListParams = {}
+) {
+  const normalized = {
+    page: params.page ?? 1,
+    type: params.type ?? 'latest',
+    state: params.state ?? 'all',
+    category: params.category ?? 'all',
+  };
+  const endpoint = origin === 'manhwa' ? '/manhwaList' : '/mangaList';
+  const filterKey = `${origin}:${normalized.type}:${normalized.state}:${normalized.category}`;
+  const key = `${origin}List:${normalized.page}:${normalized.type}:${normalized.state}:${normalized.category}`;
+
+  const result = await cachedClientGet<MangaListResponse>(key, 60_000, async () => {
+    const res = await api.get<MangaListResponse>(endpoint, { params: normalized });
+    return syncListTotals(filterKey, {
+      ...res.data,
+      mangaList: (res.data.mangaList || []).map((m) => ({
+        ...m,
+        image: resolveMediaUrl(m.image),
+      })),
+    });
+  });
+
+  const latest = latestFilterTotals.get(filterKey);
+  if (
+    latest &&
+    (result.data.metaData?.totalPages !== latest.totalPages ||
+      result.data.metaData?.totalStories !== latest.totalStories)
+  ) {
+    return {
+      data: {
+        ...result.data,
+        metaData: {
+          ...result.data.metaData,
+          totalStories: latest.totalStories,
+          totalPages: latest.totalPages,
+        },
+      },
+    };
+  }
+  return result;
+}
+
 export const mangaApi = {
   getGenres: async () => {
     return cachedClientGet<{ genres: MetaOption[] }>('genres', 60 * 60_000, async () => {
@@ -113,97 +165,9 @@ export const mangaApi = {
     });
   },
 
-  getList: async (
-    params: {
-      page?: number;
-      type?: string;
-      state?: string;
-      category?: string;
-    } = {}
-  ) => {
-    const normalized = {
-      page: params.page ?? 1,
-      type: params.type ?? 'latest',
-      state: params.state ?? 'all',
-      category: params.category ?? 'all',
-    };
-    const filterKey = `manga:${normalized.type}:${normalized.state}:${normalized.category}`;
-    const key = `mangaList:${normalized.page}:${normalized.type}:${normalized.state}:${normalized.category}`;
-    const result = await cachedClientGet<MangaListResponse>(key, 60_000, async () => {
-      const res = await api.get<MangaListResponse>('/mangaList', { params: normalized });
-      return syncListTotals(filterKey, {
-        ...res.data,
-        mangaList: (res.data.mangaList || []).map((m) => ({
-          ...m,
-          image: resolveMediaUrl(m.image),
-        })),
-      });
-    });
-    const latest = latestFilterTotals.get(filterKey);
-    if (
-      latest &&
-      (result.data.metaData?.totalPages !== latest.totalPages ||
-        result.data.metaData?.totalStories !== latest.totalStories)
-    ) {
-      return {
-        data: {
-          ...result.data,
-          metaData: {
-            ...result.data.metaData,
-            totalStories: latest.totalStories,
-            totalPages: latest.totalPages,
-          },
-        },
-      };
-    }
-    return result;
-  },
+  getList: (params: CatalogListParams = {}) => fetchCatalogList('manga', params),
 
-  getManhwaList: async (
-    params: {
-      page?: number;
-      type?: string;
-      state?: string;
-      category?: string;
-    } = {}
-  ) => {
-    const normalized = {
-      page: params.page ?? 1,
-      type: params.type ?? 'latest',
-      state: params.state ?? 'all',
-      category: params.category ?? 'all',
-    };
-    const filterKey = `manhwa:${normalized.type}:${normalized.state}:${normalized.category}`;
-    const key = `manhwaList:${normalized.page}:${normalized.type}:${normalized.state}:${normalized.category}`;
-    const result = await cachedClientGet<MangaListResponse>(key, 60_000, async () => {
-      const res = await api.get<MangaListResponse>('/manhwaList', { params: normalized });
-      return syncListTotals(filterKey, {
-        ...res.data,
-        mangaList: (res.data.mangaList || []).map((m) => ({
-          ...m,
-          image: resolveMediaUrl(m.image),
-        })),
-      });
-    });
-    const latest = latestFilterTotals.get(filterKey);
-    if (
-      latest &&
-      (result.data.metaData?.totalPages !== latest.totalPages ||
-        result.data.metaData?.totalStories !== latest.totalStories)
-    ) {
-      return {
-        data: {
-          ...result.data,
-          metaData: {
-            ...result.data.metaData,
-            totalStories: latest.totalStories,
-            totalPages: latest.totalPages,
-          },
-        },
-      };
-    }
-    return result;
-  },
+  getManhwaList: (params: CatalogListParams = {}) => fetchCatalogList('manhwa', params),
 
   getDetail: async (id: string) => {
     const key = `detail:${id}`;

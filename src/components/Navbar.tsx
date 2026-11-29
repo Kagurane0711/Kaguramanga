@@ -108,7 +108,7 @@ export default function Navbar() {
             className="inline-flex items-center gap-2 py-1.5 -ml-2 px-2 rounded-lg font-display text-xl font-extrabold tracking-tight text-zinc-950 dark:text-zinc-50 hover:bg-zinc-100 dark:hover:bg-zinc-800/70 amoled:hover:bg-zinc-900 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
           >
             <img
-              src="/assets/aistudio/Code_Generated_Image_2__522eac25.png"
+              src="/logo.png"
               alt=""
               aria-hidden="true"
               className="w-6 h-6 rounded-md object-cover shrink-0"
