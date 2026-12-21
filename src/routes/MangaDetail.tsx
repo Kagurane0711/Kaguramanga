@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { toast } from 'react-toastify';
-import { ArrowUpDown, Bookmark, BookOpen, ChevronLeft } from 'lucide-react';
+import { ArrowUpDown, Bookmark, BookOpen, ChevronLeft, RefreshCw } from 'lucide-react';
 import Navbar from '../components/Navbar.tsx';
 import Footer from '../components/Footer.tsx';
 import { mangaApi } from '../services/api.ts';
@@ -12,32 +12,70 @@ export default function MangaDetail() {
   const { id } = useParams();
   const [manga, setManga] = useState<MangaDetailResponse | null>(null);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [chapterQuery, setChapterQuery] = useState('');
   const [sortAsc, setSortAsc] = useState(false);
+  const lastFetchedAtRef = useRef<number>(0);
+  const activeIdRef = useRef<string | undefined>(id);
+  activeIdRef.current = id;
 
   const { bookmarks, history, toggleBookmark } = useUsers();
 
+  const loadDetail = useCallback(
+    async (options: { refresh?: boolean; silent?: boolean } = {}) => {
+      const targetId = id;
+      if (!targetId) return;
+      if (options.refresh) {
+        setRefreshing(true);
+      } else if (!options.silent) {
+        setLoading(true);
+      }
+      if (!options.silent) setError(null);
+      try {
+        const { data } = await mangaApi.getDetail(targetId, { refresh: options.refresh });
+        if (activeIdRef.current !== targetId) return;
+        setManga(data);
+        lastFetchedAtRef.current = Date.now();
+        if (options.refresh && !options.silent) {
+          toast.success('Chapter list is up to date.');
+        }
+      } catch (err) {
+        if (activeIdRef.current !== targetId) return;
+        if (!options.silent) {
+          const msg = err instanceof Error ? err.message : 'Failed to load manga.';
+          if (options.refresh) {
+            toast.error('Could not refresh chapters right now.');
+          } else {
+            setError(msg);
+          }
+        }
+      } finally {
+        if (activeIdRef.current === targetId) {
+          setLoading(false);
+          setRefreshing(false);
+        }
+      }
+    },
+    [id]
+  );
+
   useEffect(() => {
     if (!id) return;
-    let active = true;
-    setLoading(true);
-    setError(null);
-    mangaApi
-      .getDetail(id)
-      .then(({ data }) => {
-        if (active) setManga(data);
-      })
-      .catch((err) => {
-        if (active) setError(err instanceof Error ? err.message : 'Failed to load manga.');
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => {
-      active = false;
+    void loadDetail();
+  }, [id, loadDetail]);
+
+  useEffect(() => {
+    if (!id) return;
+    const handleVisibility = () => {
+      if (document.visibilityState !== 'visible') return;
+      if (Date.now() - lastFetchedAtRef.current > 5 * 60_000) {
+        void loadDetail({ refresh: true, silent: true });
+      }
     };
-  }, [id]);
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => document.removeEventListener('visibilitychange', handleVisibility);
+  }, [id, loadDetail]);
 
   const isBookmarked = useMemo(
     () => bookmarks.some((b) => b.manga_id === id),
@@ -234,7 +272,7 @@ export default function MangaDetail() {
                   </p>
                 </div>
 
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <input
                     type="search"
                     value={chapterQuery}
@@ -242,6 +280,17 @@ export default function MangaDetail() {
                     placeholder="Filter chapter..."
                     className="px-3 py-2 text-xs bg-white dark:bg-[#111114] amoled:bg-black text-zinc-900 dark:text-zinc-100 placeholder-zinc-400 dark:placeholder-zinc-500 border border-zinc-300 dark:border-zinc-700 amoled:border-zinc-800 rounded-lg focus:outline-none focus:border-zinc-950 dark:focus:border-zinc-400 w-44"
                   />
+                  <button
+                    type="button"
+                    disabled={refreshing}
+                    onClick={() => void loadDetail({ refresh: true })}
+                    aria-label="Check for new chapters"
+                    title="Check for new chapters"
+                    className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold bg-zinc-100 hover:bg-zinc-200 dark:bg-zinc-800 dark:hover:bg-zinc-700 amoled:bg-zinc-900 amoled:hover:bg-zinc-800 text-zinc-800 dark:text-zinc-200 rounded-lg transition-colors whitespace-nowrap disabled:opacity-60 cursor-pointer"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
+                    <span className="hidden sm:inline">{refreshing ? 'Checking...' : 'Refresh'}</span>
+                  </button>
                   <button
                     type="button"
                     onClick={() => setSortAsc((prev) => !prev)}

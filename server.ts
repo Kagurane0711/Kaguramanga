@@ -5,7 +5,7 @@ import path from 'node:path';
 import dotenv from 'dotenv';
 import { applySecurityMiddleware } from './server/middleware/security.ts';
 import { createApiRouter } from './server/routes/api.ts';
-import { warmCatalogCaches } from './server/services/mangahook.ts';
+import { startCatalogRefreshScheduler, warmCatalogCaches } from './server/services/mangahook.ts';
 
 dotenv.config();
 
@@ -75,6 +75,7 @@ async function startServer() {
   httpServer.listen(port, '0.0.0.0', () => {
     console.log(`Kagura Manga server running on http://0.0.0.0:${port}`);
     warmCatalogCaches();
+    startCatalogRefreshScheduler();
   });
 }
 

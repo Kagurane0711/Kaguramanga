@@ -49,11 +49,12 @@ const clientInFlight = new Map<string, Promise<unknown>>();
 function cachedClientGet<T>(
   key: string,
   ttlMs: number,
-  fetcher: () => Promise<T>
+  fetcher: () => Promise<T>,
+  options: { bypassCache?: boolean } = {}
 ): Promise<{ data: T }> {
   const now = Date.now();
   const hit = clientCache.get(key) as ClientCacheEntry<T> | undefined;
-  if (hit && now < hit.expiresAt) {
+  if (!options.bypassCache && hit && now < hit.expiresAt) {
     return Promise.resolve({ data: hit.data });
   }
 
@@ -192,20 +193,27 @@ export const mangaApi = {
 
   getManhwaList: (params: CatalogListParams = {}) => fetchCatalogList('manhwa', params),
 
-  getDetail: async (id: string) => {
+  getDetail: async (id: string, options: { refresh?: boolean } = {}) => {
     const key = `detail:${id}`;
-    return cachedClientGet<MangaDetailResponse>(key, 3 * 60_000, async () => {
-      const res = await api.get<MangaDetailResponse>(`/manga/${encodeURIComponent(id)}`);
-      return {
-        ...res.data,
-        imageUrl: resolveMediaUrl(res.data.imageUrl),
-      };
-    });
+    return cachedClientGet<MangaDetailResponse>(
+      key,
+      60_000,
+      async () => {
+        const res = await api.get<MangaDetailResponse>(`/manga/${encodeURIComponent(id)}`, {
+          params: options.refresh ? { refresh: '1' } : undefined,
+        });
+        return {
+          ...res.data,
+          imageUrl: resolveMediaUrl(res.data.imageUrl),
+        };
+      },
+      { bypassCache: options.refresh }
+    );
   },
 
   getChapter: async (id: string, chapterId: string) => {
     const key = `chapter:${id}:${chapterId}`;
-    return cachedClientGet<ChapterDetailResponse>(key, 10 * 60_000, async () => {
+    return cachedClientGet<ChapterDetailResponse>(key, 5 * 60_000, async () => {
       const res = await api.get<ChapterDetailResponse>(
         `/manga/${encodeURIComponent(id)}/${encodeURIComponent(chapterId)}`
       );

@@ -194,7 +194,7 @@ export function createApiRouter() {
       const data = await fetchDailyFeaturedSeries(origin);
       res.setHeader(
         'Cache-Control',
-        'public, max-age=300, s-maxage=900, stale-while-revalidate=3600'
+        'public, max-age=120, s-maxage=300, stale-while-revalidate=900'
       );
       res.json(data);
     } catch (err) {
@@ -249,10 +249,13 @@ export function createApiRouter() {
       if (!id) {
         return res.status(400).json({ message: 'Invalid series identifier.' });
       }
-      const data = await fetchMangaDetail(id);
+      const wantsRefresh = req.query.refresh === '1' || req.query.refresh === 'true';
+      const data = await fetchMangaDetail(id, { bypassCache: wantsRefresh });
       res.setHeader(
         'Cache-Control',
-        'public, max-age=120, s-maxage=600, stale-while-revalidate=3600'
+        wantsRefresh
+          ? 'no-store'
+          : 'public, max-age=30, s-maxage=60, stale-while-revalidate=300'
       );
       res.json(data);
     } catch (err) {
@@ -271,7 +274,7 @@ export function createApiRouter() {
       const data = await fetchChapterDetail(id, ch);
       res.setHeader(
         'Cache-Control',
-        'public, max-age=300, s-maxage=1800, stale-while-revalidate=86400'
+        'public, max-age=60, s-maxage=300, stale-while-revalidate=1800'
       );
       res.json(data);
     } catch (err) {
