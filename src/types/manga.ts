@@ -56,6 +56,9 @@ export interface ChapterIdOption {
 export interface ChapterImageItem {
   title: string;
   image: string;
+  width?: number;
+  height?: number;
+  page?: number;
 }
 
 export interface ChapterDetailResponse {
@@ -64,6 +67,7 @@ export interface ChapterDetailResponse {
   mangaImage?: string;
   chapterListIds: ChapterIdOption[];
   images: ChapterImageItem[];
+  totalPages?: number;
 }
 
 export interface SearchResponse {

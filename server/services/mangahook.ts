@@ -28,6 +28,7 @@ import {
   MANGAKAKALOT_BASE,
   resolveCategorySlug,
 } from './mangahook/constants.ts';
+import { annotateChapterPages } from './mangahook/imageMeta.ts';
 import {
   dedupeById,
   extractSlugFromHref,
@@ -1316,6 +1317,7 @@ export async function fetchMangaDetail(
 
 interface CachedChapterPages {
   images: ChapterDetailResponse['images'];
+  totalPages: number;
   fallbackTitle: string;
   fallbackChapterName: string;
 }
@@ -1330,14 +1332,17 @@ export async function fetchChapterDetail(
       `${externalBase}/api/manga/${encodeURIComponent(mangaId)}/${encodeURIComponent(chapterId)}`,
       getExternalHeaders()
     );
+    const images = (data.images || []).map((img, idx) => ({
+      ...img,
+      page: img.page ?? idx + 1,
+      image: toProxyImageUrl(img.image),
+    }));
     return {
       ...data,
       mangaImage: data.mangaImage ? toProxyImageUrl(data.mangaImage) : '',
       chapterListIds: dedupeById(data.chapterListIds || []),
-      images: (data.images || []).map((img) => ({
-        ...img,
-        image: toProxyImageUrl(img.image),
-      })),
+      images,
+      totalPages: data.totalPages ?? images.length,
     };
   }
 
@@ -1347,9 +1352,11 @@ export async function fetchChapterDetail(
       // MangaDex At-Home chapter (`mdch-<uuid>`)
       if (chapterId.startsWith('mdch-')) {
         const chUuid = chapterId.slice(5);
-        const images = await fetchMangaDexChapterImages(chUuid);
+        const rawImages = await fetchMangaDexChapterImages(chUuid);
+        const images = rawImages.map((img, idx) => ({ ...img, page: idx + 1 }));
         return {
           images,
+          totalPages: images.length,
           fallbackTitle: mangaId.replace(/^md-/, ''),
           fallbackChapterName: 'Chapter',
         };
@@ -1369,20 +1376,29 @@ export async function fetchChapterDetail(
         `${MANGAKAKALOT_BASE}/manga/${encodeURIComponent(effectiveMangaSlug)}/${encodeURIComponent(chapterId)}`
       );
       const $ = load(html);
-      const images: ChapterDetailResponse['images'] = [];
+      const rawUrls: string[] = [];
+      const rawImages: ChapterDetailResponse['images'] = [];
 
       $('.container-chapter-reader img').each((idx, img) => {
-        const raw = $(img).attr('src') || $(img).attr('data-src') || '';
+        const raw = ($(img).attr('src') || $(img).attr('data-src') || '').trim();
         if (!raw || raw.includes('404-avatar')) return;
-        images.push({
+        const absolute = raw.startsWith('//')
+          ? `https:${raw}`
+          : raw.startsWith('/')
+            ? `${MANGAKAKALOT_BASE}${raw}`
+            : raw;
+        rawUrls.push(absolute);
+        rawImages.push({
           title: $(img).attr('title')?.trim() || $(img).attr('alt')?.trim() || `Page ${idx + 1}`,
-          image: toProxyImageUrl(raw),
+          image: toProxyImageUrl(absolute),
         });
       });
 
+      const { images, totalPages } = await annotateChapterPages(rawUrls, rawImages);
       const h1Text = $('h1').first().text().trim();
       return {
         images,
+        totalPages,
         fallbackTitle: effectiveMangaSlug.replace(/-/g, ' '),
         fallbackChapterName: h1Text || chapterId.replace(/-/g, ' '),
       };
@@ -1407,6 +1423,7 @@ export async function fetchChapterDetail(
       }))
     ),
     images: pagesData.images,
+    totalPages: pagesData.totalPages,
   };
 }
 

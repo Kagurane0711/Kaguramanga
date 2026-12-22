@@ -1,8 +1,9 @@
 import { create } from 'zustand';
 
-export type ReadingMode = 'strip' | 'single';
+export type ReadingMode = 'strip' | 'swipe_ltr' | 'swipe_rtl';
 export type PageWidth = 'compact' | 'standard' | 'wide' | 'full';
 export type FitMode = 'height' | 'width';
+export type AutoScrollSpeed = 1 | 2 | 3 | 4 | 5;
 export type ReadingShelf = 'reading' | 'plan_to_read' | 'completed' | 'dropped';
 
 export const SHELF_LABELS: Record<ReadingShelf, string> = {
@@ -23,6 +24,8 @@ interface PersistedReaderPrefs {
   width: PageWidth;
   fitMode: FitMode;
   zoom: number;
+  autoScrollEnabled: boolean;
+  autoScrollSpeed: AutoScrollSpeed;
 }
 
 const DEFAULT_PREFS: PersistedReaderPrefs = {
@@ -30,6 +33,8 @@ const DEFAULT_PREFS: PersistedReaderPrefs = {
   width: 'standard',
   fitMode: 'height',
   zoom: 1,
+  autoScrollEnabled: true,
+  autoScrollSpeed: 2,
 };
 
 function readJson<T>(key: string, fallback: T): T {
@@ -52,18 +57,32 @@ function writeJson<T>(key: string, value: T) {
 }
 
 function loadPrefs(): PersistedReaderPrefs {
-  const raw = readJson<Partial<PersistedReaderPrefs>>(READER_PREFS_KEY, {});
-  const mode: ReadingMode = raw.mode === 'single' ? 'single' : 'strip';
+  const raw = readJson<Record<string, unknown>>(READER_PREFS_KEY, {});
+  const mode: ReadingMode =
+    raw.mode === 'swipe_rtl'
+      ? 'swipe_rtl'
+      : raw.mode === 'swipe_ltr' || raw.mode === 'single'
+        ? 'swipe_ltr'
+        : DEFAULT_PREFS.mode;
   const width: PageWidth =
     raw.width === 'compact' || raw.width === 'wide' || raw.width === 'full'
       ? raw.width
-      : 'standard';
-  const fitMode: FitMode = raw.fitMode === 'width' ? 'width' : 'height';
+      : DEFAULT_PREFS.width;
+  const fitMode: FitMode = raw.fitMode === 'width' ? 'width' : DEFAULT_PREFS.fitMode;
   const zoom =
     typeof raw.zoom === 'number' && Number.isFinite(raw.zoom)
       ? Math.min(2, Math.max(0.75, Math.round(raw.zoom * 100) / 100))
-      : 1;
-  return { mode, width, fitMode, zoom };
+      : DEFAULT_PREFS.zoom;
+  const autoScrollEnabled =
+    typeof raw.autoScrollEnabled === 'boolean'
+      ? raw.autoScrollEnabled
+      : DEFAULT_PREFS.autoScrollEnabled;
+  const rawSpeed = Number(raw.autoScrollSpeed);
+  const autoScrollSpeed: AutoScrollSpeed =
+    rawSpeed >= 1 && rawSpeed <= 5 && Number.isInteger(rawSpeed)
+      ? (rawSpeed as AutoScrollSpeed)
+      : DEFAULT_PREFS.autoScrollSpeed;
+  return { mode, width, fitMode, zoom, autoScrollEnabled, autoScrollSpeed };
 }
 
 interface ReaderPrefsState extends PersistedReaderPrefs {
@@ -74,6 +93,8 @@ interface ReaderPrefsState extends PersistedReaderPrefs {
   setFitMode: (fitMode: FitMode) => void;
   setZoom: (zoom: number) => void;
   resetZoom: () => void;
+  setAutoScrollEnabled: (enabled: boolean) => void;
+  setAutoScrollSpeed: (speed: AutoScrollSpeed) => void;
   markChapterRead: (mangaId: string, chapterId: string) => void;
   toggleChapterRead: (mangaId: string, chapterId: string) => void;
   isChapterRead: (mangaId: string, chapterId: string) => boolean;
@@ -89,6 +110,8 @@ function persistPrefs(state: PersistedReaderPrefs) {
     width: state.width,
     fitMode: state.fitMode,
     zoom: state.zoom,
+    autoScrollEnabled: state.autoScrollEnabled,
+    autoScrollSpeed: state.autoScrollSpeed,
   });
 }
 
@@ -120,6 +143,16 @@ const useReaderPrefs = create<ReaderPrefsState>((set, get) => ({
 
   resetZoom: () => {
     set({ zoom: 1 });
+    persistPrefs(get());
+  },
+
+  setAutoScrollEnabled: (autoScrollEnabled) => {
+    set({ autoScrollEnabled });
+    persistPrefs(get());
+  },
+
+  setAutoScrollSpeed: (autoScrollSpeed) => {
+    set({ autoScrollSpeed });
     persistPrefs(get());
   },
 
