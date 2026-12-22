@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { toast } from 'react-toastify';
-import { ArrowUpDown, Bookmark, BookOpen, ChevronLeft, RefreshCw } from 'lucide-react';
+import { ArrowUpDown, Bookmark, BookOpen, CheckCircle2, ChevronLeft, Circle, RefreshCw } from 'lucide-react';
 import Navbar from '../components/Navbar.tsx';
 import Footer from '../components/Footer.tsx';
 import { mangaApi } from '../services/api.ts';
+import useReaderPrefs, { SHELF_LABELS, type ReadingShelf } from '../store/readerPrefs.ts';
 import useUsers from '../store/users.ts';
 import type { MangaDetailResponse } from '../types/manga.ts';
 
@@ -21,6 +22,9 @@ export default function MangaDetail() {
   activeIdRef.current = id;
 
   const { bookmarks, history, toggleBookmark } = useUsers();
+  const { readChapters, toggleChapterRead, shelves, setShelf } = useReaderPrefs();
+  const readSet = useMemo(() => new Set(id ? readChapters[id] || [] : []), [readChapters, id]);
+  const currentShelf: ReadingShelf = (id && shelves[id]) || 'reading';
 
   const loadDetail = useCallback(
     async (options: { refresh?: boolean; silent?: boolean } = {}) => {
@@ -209,6 +213,24 @@ export default function MangaDetail() {
                     <Bookmark className={`w-4 h-4 ${isBookmarked ? 'fill-current' : ''}`} />
                     <span>{isBookmarked ? 'Saved in Library' : 'Save to Library'}</span>
                   </button>
+
+                  {isBookmarked && id && (
+                    <select
+                      value={currentShelf}
+                      onChange={(e) => {
+                        setShelf(id, e.target.value as ReadingShelf);
+                        toast.success(`Moved to ${SHELF_LABELS[e.target.value as ReadingShelf]}.`);
+                      }}
+                      aria-label="Reading status"
+                      className="w-full py-2 px-3 text-xs font-semibold bg-white dark:bg-[#111114] amoled:bg-black text-zinc-800 dark:text-zinc-200 border border-zinc-300 dark:border-zinc-700 amoled:border-zinc-800 rounded-lg focus:outline-none focus:border-rose-500 cursor-pointer"
+                    >
+                      {(Object.keys(SHELF_LABELS) as ReadingShelf[]).map((shelfKey) => (
+                        <option key={shelfKey} value={shelfKey}>
+                          {SHELF_LABELS[shelfKey]}
+                        </option>
+                      ))}
+                    </select>
+                  )}
                 </div>
 
                 <div className="md:col-span-8 lg:col-span-9 space-y-5">
@@ -314,25 +336,49 @@ export default function MangaDetail() {
                 <div className="divide-y divide-zinc-100 dark:divide-zinc-800/80 amoled:divide-zinc-900 max-h-[540px] overflow-y-auto">
                   {filteredChapters.map((ch, idx) => {
                     const isCurrent = lastRead?.chapter_id === ch.id;
+                    const isRead = isCurrent || readSet.has(ch.id);
                     return (
-                      <Link
+                      <div
                         key={`${ch.id}-${idx}`}
-                        to={`/read/${encodeURIComponent(manga.id)}/${encodeURIComponent(ch.id)}`}
-                        className="flex items-center justify-between gap-4 py-3 px-2 rounded-lg hover:bg-zinc-50 dark:hover:bg-zinc-800/60 amoled:hover:bg-zinc-950 transition-colors group"
+                        className="flex items-center gap-2 py-2.5 px-2 rounded-lg hover:bg-zinc-50 dark:hover:bg-zinc-800/60 amoled:hover:bg-zinc-950 transition-colors group"
                       >
-                        <span
-                          className={`text-sm font-medium truncate ${
-                            isCurrent
-                              ? 'text-rose-600 dark:text-rose-400 font-semibold'
-                              : 'text-zinc-900 dark:text-zinc-100 group-hover:text-rose-600 dark:group-hover:text-rose-400'
+                        <button
+                          type="button"
+                          onClick={() => id && toggleChapterRead(id, ch.id)}
+                          aria-label={isRead ? `Mark ${ch.name} as unread` : `Mark ${ch.name} as read`}
+                          title={isRead ? 'Read — click to mark unread' : 'Unread — click to mark read'}
+                          className={`p-1 rounded-full shrink-0 transition-colors cursor-pointer ${
+                            isRead
+                              ? 'text-emerald-600 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/40'
+                              : 'text-zinc-300 dark:text-zinc-600 hover:text-zinc-500 dark:hover:text-zinc-400'
                           }`}
                         >
-                          {ch.name}
-                        </span>
-                        <span className="text-xs text-zinc-500 dark:text-zinc-400 font-mono-nums shrink-0">
-                          {ch.view} · {ch.createdAt}
-                        </span>
-                      </Link>
+                          {isRead ? (
+                            <CheckCircle2 className="w-4 h-4" />
+                          ) : (
+                            <Circle className="w-4 h-4" />
+                          )}
+                        </button>
+                        <Link
+                          to={`/read/${encodeURIComponent(manga.id)}/${encodeURIComponent(ch.id)}`}
+                          className="flex-1 min-w-0 flex items-center justify-between gap-4"
+                        >
+                          <span
+                            className={`text-sm font-medium truncate ${
+                              isCurrent
+                                ? 'text-rose-600 dark:text-rose-400 font-semibold'
+                                : isRead
+                                  ? 'text-zinc-400 dark:text-zinc-500 group-hover:text-zinc-700 dark:group-hover:text-zinc-300'
+                                  : 'text-zinc-900 dark:text-zinc-100 group-hover:text-rose-600 dark:group-hover:text-rose-400'
+                            }`}
+                          >
+                            {ch.name}
+                          </span>
+                          <span className="text-xs text-zinc-500 dark:text-zinc-400 font-mono-nums shrink-0">
+                            {ch.view} · {ch.createdAt}
+                          </span>
+                        </Link>
+                      </div>
                     );
                   })}
                 </div>

@@ -25,11 +25,9 @@ const MAX_PROXY_IMAGE_BYTES = 15 * 1024 * 1024; // 15 MB cap on proxied images
 const MAX_PROXY_REDIRECTS = 2;
 
 function getClientIp(req: Request): string {
-  const forwarded = req.headers['x-forwarded-for'];
-  if (typeof forwarded === 'string' && forwarded.trim()) {
-    return forwarded.split(',')[0].trim();
-  }
-  return req.socket.remoteAddress || 'unknown';
+  // Rely on Express req.ip so proxy headers are only trusted when `trust proxy` is configured.
+  const ip = typeof req.ip === 'string' ? req.ip.trim() : '';
+  return ip || req.socket.remoteAddress || 'unknown';
 }
 
 function createRateLimiter(options: { windowMs: number; max: number }) {

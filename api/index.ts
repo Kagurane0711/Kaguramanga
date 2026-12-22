@@ -5,6 +5,7 @@ import { createApiRouter } from '../server/routes/api.ts';
 
 const app = express();
 
+app.set('trust proxy', 1);
 app.disable('x-powered-by');
 app.use(compression({ threshold: 1024 }));
 app.use(express.json({ limit: '100kb' }));

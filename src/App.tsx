@@ -1,5 +1,5 @@
 import { Suspense, lazy, useEffect } from 'react';
-import { Routes, Route } from 'react-router-dom';
+import { Routes, Route, useNavigate } from 'react-router-dom';
 import { ToastContainer } from 'react-toastify';
 import ErrorBoundary from './components/ErrorBoundary.tsx';
 import LoginModal from './components/LoginModal.tsx';
@@ -14,8 +14,19 @@ const MangaDetail = lazy(() => import('./routes/MangaDetail.tsx'));
 const MangaReader = lazy(() => import('./routes/MangaReader.tsx'));
 const SearchPage = lazy(() => import('./routes/SearchPage.tsx'));
 const Library = lazy(() => import('./routes/Library.tsx'));
-const Login = lazy(() => import('./routes/Login.tsx'));
 const NotFound = lazy(() => import('./routes/NotFound.tsx'));
+
+function LoginRedirect() {
+  const navigate = useNavigate();
+  const openLoginModal = useLoginModal((state) => state.openLoginModal);
+
+  useEffect(() => {
+    openLoginModal();
+    navigate('/', { replace: true });
+  }, [navigate, openLoginModal]);
+
+  return <Home />;
+}
 
 function RouteFallback() {
   return (
@@ -53,7 +64,7 @@ export default function App() {
           <Route path="/search" element={<SearchPage />} />
           <Route path="/search/:query" element={<SearchPage />} />
           <Route path="/library" element={<Library />} />
-          <Route path="/login" element={<Login />} />
+          <Route path="/login" element={<LoginRedirect />} />
           <Route path="*" element={<NotFound />} />
         </Routes>
       </Suspense>

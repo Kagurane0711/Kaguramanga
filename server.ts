@@ -13,6 +13,15 @@ async function startServer() {
   const app = express();
   const httpServer = http.createServer(app);
 
+  const trustProxyEnv = process.env.TRUST_PROXY_HOPS;
+  const parsedHops = trustProxyEnv ? Number(trustProxyEnv) : NaN;
+  const trustProxy = Number.isInteger(parsedHops) && parsedHops >= 0
+    ? parsedHops
+    : process.env.NODE_ENV === 'production'
+      ? 1
+      : false;
+
+  app.set('trust proxy', trustProxy);
   app.disable('x-powered-by');
   app.use(compression({ threshold: 1024 }));
   app.use(express.json({ limit: '100kb' }));

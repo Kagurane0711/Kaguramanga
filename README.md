@@ -82,9 +82,11 @@ A full-stack **Manga & Korean Manhwa** web reader built with React 19, Vite, Tai
 | :--- | :--- |
 | `npm run dev` | Starts the Express + Vite middleware dev server on port `3000` |
 | `npm run build` | Builds the production frontend bundle into `dist/` |
-| `npm run start` | Runs the production Express server (`server.ts`) serving `dist/` + `/api` |
+| `npm run start` | Runs the production Express server (`tsx server.ts`) serving `dist/` + `/api` |
 | `npm run preview` | Previews the built Vite frontend locally |
-| `npm run lint` | Runs TypeScript type checking (`tsc --noEmit`) |
+| `npm run typecheck` | Runs TypeScript type checking (`tsc --noEmit`) |
+| `npm run lint:rules` | Lints `firestore.rules` with `@firebase/eslint-plugin-security-rules` |
+| `npm run lint` | Runs `tsc --noEmit` and ESLint Firestore security rules checks |
 | `npm run clean` | Removes build output (`dist/`) |
 
 ---
@@ -130,20 +132,22 @@ All API endpoints are mounted under `/api`:
 .
 ├── api/
 │   └── index.ts              # Vercel serverless Express entry point
-├── public/                   # Static assets and favicon
+├── public/                   # Static assets, favicon, and manifest.webmanifest
 ├── server/
-│   ├── db.ts                 # In-memory user session, bookmark & history store
+│   ├── middleware/
+│   │   └── security.ts       # CORS, security headers, and CSP middleware
 │   ├── routes/
-│   │   └── api.ts            # Express API routes & streaming image proxy
+│   │   └── api.ts            # Express API routes, rate limiter & image proxy
 │   ├── services/
-│   │   └── mangahook.ts      # MangaDex + MangaHook catalog, chapter & search service
+│   │   ├── mangahook/        # Shared constants, SWR cache, and utility helpers
+│   │   └── mangahook.ts      # MangaDex + MangaHook catalog, scheduler & chapter service
 │   └── types.ts              # Shared backend TypeScript types
 ├── src/
 │   ├── components/           # Navbar, Footer, MangaCard, PageJumpControl, SearchBar, etc.
-│   ├── routes/               # Home, Manhwa, Genres, MangaDetail, MangaReader, SearchPage, Library, Login
+│   ├── routes/               # Home, Manhwa, Genres, MangaDetail, MangaReader, SearchPage, Library
 │   ├── services/
 │   │   └── api.ts            # Axios client with TTL cache & in-flight deduplication
-│   ├── store/                # Zustand stores (theme, catalog brand, auth/library)
+│   ├── store/                # Zustand stores (theme, catalog brand, auth/library, readerPrefs)
 │   ├── types/                # Frontend TypeScript interfaces
 │   ├── App.tsx               # Lazy-loaded route definitions
 │   └── main.tsx              # React entry point

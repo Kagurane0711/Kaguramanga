@@ -6,408 +6,48 @@ import type {
   MangaListItem,
   MangaListMetaData,
   MangaListResponse,
-  MetaOption,
   SearchResponse,
 } from '../types.ts';
+import {
+  canBypassCache,
+  cachedFetch,
+  getCached,
+  getCachedSlugMatch,
+  inFlightRequests,
+  mdToHookSlugCache,
+  setCached,
+  setCachedSlugMatch,
+  type ResolvedHookCard,
+} from './mangahook/cache.ts';
+import {
+  DEMOGRAPHIC_BUCKETS,
+  DEMOGRAPHIC_SLUGS,
+  GENRE_OPTIONS,
+  MANGADEX_API_BASE,
+  MANGADEX_MAX_WINDOW,
+  MANGAKAKALOT_BASE,
+  resolveCategorySlug,
+} from './mangahook/constants.ts';
+import {
+  dedupeById,
+  extractSlugFromHref,
+  fetchHtml,
+  fetchJson,
+  formatCompactCount,
+  formatShortDate,
+  getExternalBase,
+  getExternalHeaders,
+  mergeChapterSources,
+  normalizeTitle,
+  parseDateMs,
+  parsePagination,
+  pickNewestDateLabel,
+  scoreTitleMatch,
+  sortChaptersDesc,
+  toProxyImageUrl,
+} from './mangahook/utils.ts';
 
-const MANGAKAKALOT_BASE = (
-  process.env.MANGAKAKALOT_BASE_URL?.trim() || 'https://www.mangakakalove.com'
-).replace(/\/+$/, '');
-
-const BROWSER_UA =
-  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36';
-
-interface CacheEntry<T> {
-  value: T;
-  freshUntil: number;
-  staleUntil: number;
-}
-
-const responseCache = new Map<string, CacheEntry<unknown>>();
-const inFlightRequests = new Map<string, Promise<unknown>>();
-
-function getCached<T>(key: string): T | null {
-  const hit = responseCache.get(key);
-  if (!hit) return null;
-  if (Date.now() > hit.freshUntil) {
-    if (Date.now() > hit.staleUntil) {
-      responseCache.delete(key);
-    }
-    return null;
-  }
-  return hit.value as T;
-}
-
-function setCached<T>(key: string, value: T, freshMs: number, staleMs = freshMs * 4) {
-  if (responseCache.size > 300) {
-    const firstKey = responseCache.keys().next().value;
-    if (firstKey) responseCache.delete(firstKey);
-  }
-  const now = Date.now();
-  responseCache.set(key, {
-    value,
-    freshUntil: now + freshMs,
-    staleUntil: now + Math.max(freshMs, staleMs),
-  });
-}
-
-const forceRefreshCooldowns = new Map<string, number>();
-const FORCE_REFRESH_COOLDOWN_MS = 15_000;
-
-function canBypassCache(key: string): boolean {
-  const now = Date.now();
-  const last = forceRefreshCooldowns.get(key) || 0;
-  if (now - last < FORCE_REFRESH_COOLDOWN_MS) {
-    return false;
-  }
-  if (forceRefreshCooldowns.size >= 500) {
-    const oldestKey = forceRefreshCooldowns.keys().next().value;
-    if (oldestKey) forceRefreshCooldowns.delete(oldestKey);
-  }
-  forceRefreshCooldowns.set(key, now);
-  return true;
-}
-
-async function cachedFetch<T>(
-  key: string,
-  freshMs: number,
-  staleMs: number,
-  fetcher: () => Promise<T>,
-  options: { bypassCache?: boolean } = {}
-): Promise<T> {
-  const now = Date.now();
-  const hit = responseCache.get(key) as CacheEntry<T> | undefined;
-
-  if (!options.bypassCache && hit && now < hit.freshUntil) {
-    return hit.value;
-  }
-
-  const startRefresh = (): Promise<T> => {
-    const existing = inFlightRequests.get(key) as Promise<T> | undefined;
-    if (existing) return existing;
-    const promise = fetcher()
-      .then((value) => {
-        setCached(key, value, freshMs, staleMs);
-        return value;
-      })
-      .finally(() => {
-        inFlightRequests.delete(key);
-      });
-    inFlightRequests.set(key, promise);
-    return promise;
-  };
-
-  // Serve stale immediately while refreshing in the background (unless explicit bypass requested)
-  if (!options.bypassCache && hit && now < hit.staleUntil) {
-    void startRefresh().catch(() => {
-      // Keep serving stale entry until staleUntil expires
-    });
-    return hit.value;
-  }
-
-  return startRefresh();
-}
-
-export function toProxyImageUrl(rawUrl: string): string {
-  if (!rawUrl) return '';
-  if (rawUrl.startsWith('/api/proxy/image')) return rawUrl;
-  const absolute = rawUrl.startsWith('//')
-    ? `https:${rawUrl}`
-    : rawUrl.startsWith('/')
-      ? `${MANGAKAKALOT_BASE}${rawUrl}`
-      : rawUrl;
-  return `/api/proxy/image?url=${encodeURIComponent(absolute)}`;
-}
-
-function getExternalBase(): string | null {
-  const raw = process.env.MANGAHOOK_API_URL?.trim();
-  if (!raw) return null;
-  return raw.replace(/\/+$/, '');
-}
-
-function getExternalHeaders(): Record<string, string> {
-  const key = process.env.MANGAHOOK_API_KEY?.trim();
-  return key ? { 'x-api-key': key } : {};
-}
-
-async function fetchHtml(url: string, retries = 1): Promise<string> {
-  let lastStatus = 0;
-  for (let attempt = 0; attempt <= retries; attempt++) {
-    const res = await fetch(url, {
-      headers: {
-        'User-Agent': BROWSER_UA,
-        Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-        'Accept-Language': 'en-US,en;q=0.9',
-        Referer: `${MANGAKAKALOT_BASE}/`,
-      },
-      signal: AbortSignal.timeout(12_000),
-    });
-    if (res.ok) {
-      return await res.text();
-    }
-    lastStatus = res.status;
-    if ((res.status === 429 || res.status === 503) && attempt < retries) {
-      await new Promise((r) => setTimeout(r, 350 * (attempt + 1)));
-      continue;
-    }
-    break;
-  }
-  throw new Error(`MangaHook upstream HTTP ${lastStatus} for ${url}`);
-}
-
-async function fetchJson<T>(url: string, headers: Record<string, string> = {}): Promise<T> {
-  const res = await fetch(url, {
-    headers: {
-      'User-Agent': BROWSER_UA,
-      Accept: 'application/json',
-      Referer: `${MANGAKAKALOT_BASE}/`,
-      ...headers,
-    },
-    signal: AbortSignal.timeout(15_000),
-  });
-  if (!res.ok) {
-    throw new Error(`MangaHook upstream HTTP ${res.status} for ${url}`);
-  }
-  return (await res.json()) as T;
-}
-
-function formatCompactCount(num?: number): string {
-  if (num === undefined || num === null || !Number.isFinite(num)) return '—';
-  if (num >= 1_000_000) return `${(num / 1_000_000).toFixed(1)}M`;
-  if (num >= 1_000) return `${(num / 1_000).toFixed(1)}K`;
-  return String(num);
-}
-
-function formatShortDate(iso?: string): string {
-  if (!iso) return '—';
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return iso;
-  return d.toLocaleDateString('en-US', {
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric',
-  });
-}
-
-function extractSlugFromHref(href?: string): string {
-  if (!href) return '';
-  try {
-    const pathname = href.startsWith('http') ? new URL(href).pathname : href;
-    const parts = pathname.split('/').filter(Boolean);
-    const mangaIdx = parts.indexOf('manga');
-    if (mangaIdx >= 0 && parts[mangaIdx + 1]) {
-      return parts[mangaIdx + 1].trim();
-    }
-    return parts[parts.length - 1]?.trim() || '';
-  } catch {
-    return '';
-  }
-}
-
-function dedupeById<T extends { id: string }>(items: T[]): T[] {
-  const seen = new Set<string>();
-  const result: T[] = [];
-  for (const item of items) {
-    if (!item?.id || seen.has(item.id)) continue;
-    seen.add(item.id);
-    result.push(item);
-  }
-  return result;
-}
-
-function parseChapterNumber(name?: string): number | null {
-  if (!name) return null;
-  const cleaned = name.replace(/\s+/g, ' ').trim();
-  const explicitMatch = cleaned.match(/\b(?:chapter|chap|ch)\.?\s*(\d+(?:\.\d+)?)/i);
-  if (explicitMatch) {
-    const n = Number(explicitMatch[1]);
-    if (Number.isFinite(n)) return n;
-  }
-  const fallbackMatch = cleaned.match(/^\s*(\d+(?:\.\d+)?)(?:\b|:|-)/);
-  if (fallbackMatch) {
-    const n = Number(fallbackMatch[1]);
-    if (Number.isFinite(n)) return n;
-  }
-  return null;
-}
-
-function parseDateMs(raw?: string): number {
-  if (!raw || raw === '—') return 0;
-  const ms = Date.parse(raw);
-  return Number.isFinite(ms) ? ms : 0;
-}
-
-function pickNewestDateLabel(primary?: string, chapters: MangaChapterItem[] = []): string {
-  const primaryLabel = primary && primary !== '—' ? primary : '—';
-  let bestMs = parseDateMs(primaryLabel);
-  let bestLabel = primaryLabel;
-  for (const ch of chapters) {
-    const ms = parseDateMs(ch.createdAt);
-    if (ms > bestMs) {
-      bestMs = ms;
-      bestLabel = ch.createdAt;
-    }
-  }
-  return bestLabel;
-}
-
-function sortChaptersDesc(chapters: MangaChapterItem[]): MangaChapterItem[] {
-  return chapters
-    .map((item, idx) => ({
-      item,
-      idx,
-      num: parseChapterNumber(item.name),
-      dateMs: parseDateMs(item.createdAt),
-    }))
-    .sort((a, b) => {
-      if (a.num !== null && b.num !== null && a.num !== b.num) {
-        return b.num - a.num;
-      }
-      if (a.dateMs !== b.dateMs) {
-        return b.dateMs - a.dateMs;
-      }
-      if (a.num !== null && b.num === null) return -1;
-      if (a.num === null && b.num !== null) return 1;
-      return a.idx - b.idx;
-    })
-    .map((entry) => entry.item);
-}
-
-function mergeChapterSources(
-  hookChapters: MangaChapterItem[],
-  mdChapters: MangaChapterItem[]
-): MangaChapterItem[] {
-  if (hookChapters.length === 0) return sortChaptersDesc(mdChapters);
-  if (mdChapters.length === 0) return sortChaptersDesc(hookChapters);
-
-  const hookNumbers = new Set<number>();
-  const hookTitles = new Set<string>();
-  for (const ch of hookChapters) {
-    const num = parseChapterNumber(ch.name);
-    if (num !== null) hookNumbers.add(num);
-    hookTitles.add(ch.name.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim());
-  }
-
-  const merged = [...hookChapters];
-  for (const ch of mdChapters) {
-    const num = parseChapterNumber(ch.name);
-    if (num !== null) {
-      if (hookNumbers.has(num)) continue;
-      hookNumbers.add(num);
-      merged.push(ch);
-      continue;
-    }
-    const normalizedTitle = ch.name.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
-    if (!normalizedTitle || hookTitles.has(normalizedTitle)) continue;
-    hookTitles.add(normalizedTitle);
-    merged.push(ch);
-  }
-
-  return sortChaptersDesc(dedupeById(merged));
-}
-
-export const GENRE_OPTIONS: MetaOption[] = [
-  { id: 'all', type: 'All', name: 'All', group: 'all' },
-  // Core Genres (27)
-  { id: 'action', type: 'Action', name: 'Action', group: 'genre' },
-  { id: 'adventure', type: 'Adventure', name: 'Adventure', group: 'genre' },
-  { id: 'boys-love', type: "Boys' Love", name: "Boys' Love", group: 'genre' },
-  { id: 'comedy', type: 'Comedy', name: 'Comedy', group: 'genre' },
-  { id: 'crime', type: 'Crime', name: 'Crime', group: 'genre' },
-  { id: 'drama', type: 'Drama', name: 'Drama', group: 'genre' },
-  { id: 'ecchi', type: 'Ecchi', name: 'Ecchi', group: 'genre' },
-  { id: 'fantasy', type: 'Fantasy', name: 'Fantasy', group: 'genre' },
-  { id: 'girls-love', type: "Girls' Love", name: "Girls' Love", group: 'genre' },
-  { id: 'historical', type: 'Historical', name: 'Historical', group: 'genre' },
-  { id: 'horror', type: 'Horror', name: 'Horror', group: 'genre' },
-  { id: 'isekai', type: 'Isekai', name: 'Isekai', group: 'genre' },
-  { id: 'magical-girls', type: 'Magical Girls', name: 'Magical Girls', group: 'genre' },
-  { id: 'mature', type: 'Mature', name: 'Mature', group: 'genre' },
-  { id: 'mecha', type: 'Mecha', name: 'Mecha', group: 'genre' },
-  { id: 'medical', type: 'Medical', name: 'Medical', group: 'genre' },
-  { id: 'mystery', type: 'Mystery', name: 'Mystery', group: 'genre' },
-  { id: 'philosophical', type: 'Philosophical', name: 'Philosophical', group: 'genre' },
-  { id: 'psychological', type: 'Psychological', name: 'Psychological', group: 'genre' },
-  { id: 'romance', type: 'Romance', name: 'Romance', group: 'genre' },
-  { id: 'sci-fi', type: 'Sci-Fi', name: 'Sci-Fi', group: 'genre' },
-  { id: 'slice-of-life', type: 'Slice of Life', name: 'Slice of Life', group: 'genre' },
-  { id: 'sports', type: 'Sports', name: 'Sports', group: 'genre' },
-  { id: 'superhero', type: 'Superhero', name: 'Superhero', group: 'genre' },
-  { id: 'thriller', type: 'Thriller', name: 'Thriller', group: 'genre' },
-  { id: 'tragedy', type: 'Tragedy', name: 'Tragedy', group: 'genre' },
-  { id: 'wuxia', type: 'Wuxia', name: 'Wuxia', group: 'genre' },
-  // Demographics (4)
-  { id: 'shounen', type: 'Shounen', name: 'Shounen', group: 'demographic' },
-  { id: 'seinen', type: 'Seinen', name: 'Seinen', group: 'demographic' },
-  { id: 'shoujo', type: 'Shoujo', name: 'Shoujo', group: 'demographic' },
-  { id: 'josei', type: 'Josei', name: 'Josei', group: 'demographic' },
-  // Themes (36)
-  { id: 'aliens', type: 'Aliens', name: 'Aliens', group: 'theme' },
-  { id: 'animals', type: 'Animals', name: 'Animals', group: 'theme' },
-  { id: 'cooking', type: 'Cooking', name: 'Cooking', group: 'theme' },
-  { id: 'crossdressing', type: 'Crossdressing', name: 'Crossdressing', group: 'theme' },
-  { id: 'delinquents', type: 'Delinquents', name: 'Delinquents', group: 'theme' },
-  { id: 'demons', type: 'Demons', name: 'Demons', group: 'theme' },
-  { id: 'genderswap', type: 'Genderswap', name: 'Genderswap', group: 'theme' },
-  { id: 'ghosts', type: 'Ghosts', name: 'Ghosts', group: 'theme' },
-  { id: 'gore', type: 'Gore', name: 'Gore', group: 'theme' },
-  { id: 'gyaru', type: 'Gyaru', name: 'Gyaru', group: 'theme' },
-  { id: 'harem', type: 'Harem', name: 'Harem', group: 'theme' },
-  { id: 'mafia', type: 'Mafia', name: 'Mafia', group: 'theme' },
-  { id: 'magic', type: 'Magic', name: 'Magic', group: 'theme' },
-  { id: 'mahjong', type: 'Mahjong', name: 'Mahjong', group: 'theme' },
-  { id: 'martial-arts', type: 'Martial Arts', name: 'Martial Arts', group: 'theme' },
-  { id: 'military', type: 'Military', name: 'Military', group: 'theme' },
-  { id: 'monster-girls', type: 'Monster Girls', name: 'Monster Girls', group: 'theme' },
-  { id: 'monsters', type: 'Monsters', name: 'Monsters', group: 'theme' },
-  { id: 'music', type: 'Music', name: 'Music', group: 'theme' },
-  { id: 'ninja', type: 'Ninja', name: 'Ninja', group: 'theme' },
-  { id: 'office-workers', type: 'Office Workers', name: 'Office Workers', group: 'theme' },
-  { id: 'police', type: 'Police', name: 'Police', group: 'theme' },
-  { id: 'post-apocalyptic', type: 'Post-Apocalyptic', name: 'Post-Apocalyptic', group: 'theme' },
-  { id: 'reincarnation', type: 'Reincarnation', name: 'Reincarnation', group: 'theme' },
-  { id: 'reverse-harem', type: 'Reverse Harem', name: 'Reverse Harem', group: 'theme' },
-  { id: 'samurai', type: 'Samurai', name: 'Samurai', group: 'theme' },
-  { id: 'school-life', type: 'School Life', name: 'School Life', group: 'theme' },
-  { id: 'supernatural', type: 'Supernatural', name: 'Supernatural', group: 'theme' },
-  { id: 'survival', type: 'Survival', name: 'Survival', group: 'theme' },
-  { id: 'time-travel', type: 'Time Travel', name: 'Time Travel', group: 'theme' },
-  { id: 'traditional-games', type: 'Traditional Games', name: 'Traditional Games', group: 'theme' },
-  { id: 'vampires', type: 'Vampires', name: 'Vampires', group: 'theme' },
-  { id: 'video-games', type: 'Video Games', name: 'Video Games', group: 'theme' },
-  { id: 'villainess', type: 'Villainess', name: 'Villainess', group: 'theme' },
-  { id: 'virtual-reality', type: 'Virtual Reality', name: 'Virtual Reality', group: 'theme' },
-  { id: 'zombies', type: 'Zombies', name: 'Zombies', group: 'theme' },
-  // Formats (12)
-  { id: '4-koma', type: '4-Koma', name: '4-Koma', group: 'format' },
-  { id: 'adaptation', type: 'Adaptation', name: 'Adaptation', group: 'format' },
-  { id: 'anthology', type: 'Anthology', name: 'Anthology', group: 'format' },
-  { id: 'award-winning', type: 'Award Winning', name: 'Award Winning', group: 'format' },
-  { id: 'doujinshi', type: 'Doujinshi', name: 'Doujinshi', group: 'format' },
-  { id: 'fan-colored', type: 'Fan Colored', name: 'Fan Colored', group: 'format' },
-  { id: 'full-color', type: 'Full Color', name: 'Full Color', group: 'format' },
-  { id: 'long-strip', type: 'Long Strip', name: 'Long Strip', group: 'format' },
-  { id: 'official-colored', type: 'Official Colored', name: 'Official Colored', group: 'format' },
-  { id: 'oneshot', type: 'Oneshot', name: 'Oneshot', group: 'format' },
-  { id: 'self-published', type: 'Self-Published', name: 'Self-Published', group: 'format' },
-  { id: 'web-comic', type: 'Web Comic', name: 'Web Comic', group: 'format' },
-];
-
-const CATEGORY_ALIASES: Record<string, string> = {
-  'one-shot': 'oneshot',
-  'gender-bender': 'genderswap',
-  'sci fi': 'sci-fi',
-  'shounen-ai': 'boys-love',
-  'shoujo-ai': 'girls-love',
-  'yaoi': 'boys-love',
-  'bl': 'boys-love',
-  'yuri': 'girls-love',
-  'gl': 'girls-love',
-  'webtoons': 'long-strip',
-};
-
-const MANGADEX_API_BASE = 'https://api.mangadex.org';
-const DEMOGRAPHIC_SLUGS = new Set(['shounen', 'seinen', 'shoujo', 'josei']);
+export { GENRE_OPTIONS, toProxyImageUrl };
 
 interface MangaDexTag {
   id: string;
@@ -466,73 +106,6 @@ interface MangaDexAtHomeResponse {
     data?: string[];
     dataSaver?: string[];
   };
-}
-
-interface ResolvedHookCard {
-  id: string;
-  image: string;
-  title: string;
-  chapter: string;
-  view: string;
-}
-
-interface SlugCacheEntry {
-  value: ResolvedHookCard | null;
-  expiresAt: number;
-}
-
-const slugMatchCache = new Map<string, SlugCacheEntry>();
-const mdToHookSlugCache = new Map<string, string>();
-
-function getCachedSlugMatch(key: string): { hit: boolean; value: ResolvedHookCard | null } {
-  const entry = slugMatchCache.get(key);
-  if (!entry) return { hit: false, value: null };
-  if (Date.now() > entry.expiresAt) {
-    slugMatchCache.delete(key);
-    return { hit: false, value: null };
-  }
-  return { hit: true, value: entry.value };
-}
-
-function setCachedSlugMatch(key: string, value: ResolvedHookCard | null) {
-  if (slugMatchCache.size > 2000) {
-    const firstKey = slugMatchCache.keys().next().value;
-    if (firstKey) slugMatchCache.delete(firstKey);
-  }
-  slugMatchCache.set(key, { value, expiresAt: Date.now() + 12 * 60 * 60 * 1000 });
-}
-
-function normalizeTitle(str: string): string {
-  return str
-    .toLowerCase()
-    .replace(/['’`]/g, '')
-    .replace(/[^a-z0-9]+/g, ' ')
-    .trim();
-}
-
-function scoreTitleMatch(candidate: string, targets: string[]): number {
-  const cNorm = normalizeTitle(candidate);
-  if (!cNorm) return 0;
-  const cTokens = new Set(cNorm.split(' ').filter((w) => w.length > 1));
-  let best = 0;
-
-  for (const target of targets) {
-    const tNorm = normalizeTitle(target);
-    if (!tNorm) continue;
-    if (cNorm === tNorm) return 1;
-    if (cNorm.includes(tNorm) || tNorm.includes(cNorm)) {
-      const lenRatio =
-        Math.min(cNorm.length, tNorm.length) / Math.max(cNorm.length, tNorm.length);
-      best = Math.max(best, lenRatio);
-    }
-    const tTokens = tNorm.split(' ').filter((w) => w.length > 1);
-    if (tTokens.length === 0) continue;
-    const hits = tTokens.filter((w) => cTokens.has(w)).length;
-    const jaccard = hits / Math.max(tTokens.length, cTokens.size);
-    const coverage = hits / tTokens.length;
-    best = Math.max(best, jaccard * 0.6 + coverage * 0.4);
-  }
-  return best;
 }
 
 async function getMangaDexTagMap(): Promise<Map<string, string>> {
@@ -675,54 +248,6 @@ async function resolveOnMangaHook(
 
   setCachedSlugMatch(cacheId, null);
   return null;
-}
-
-function resolveCategorySlug(category: string): string {
-  const clean = category.trim().toLowerCase();
-  if (!clean || clean === 'all' || clean === 'none') return 'all';
-  const normalized = clean
-    .replace(/['’`]/g, '')
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-|-$/g, '');
-  if (CATEGORY_ALIASES[clean]) return CATEGORY_ALIASES[clean];
-  if (CATEGORY_ALIASES[normalized]) return CATEGORY_ALIASES[normalized];
-  const match = GENRE_OPTIONS.find(
-    (g) => g.id.toLowerCase() === normalized || (g.name || '').toLowerCase() === clean
-  );
-  if (match) return match.id;
-  return normalized;
-}
-
-function parsePagination($: ReturnType<typeof load>): {
-  totalStories: number;
-  totalPages: number;
-} {
-  const qtyText = $('.panel_page_number .group_qty').text();
-  const totalMatch = qtyText.match(/Total:\s*([\d,]+)/i);
-  const totalStories = totalMatch ? Number(totalMatch[1].replace(/,/g, '')) : 0;
-
-  const lastHrefText = $('.panel_page_number .page_last').text();
-  const lastMatch = lastHrefText.match(/Last\((\d+)\)/i);
-  let totalPages = lastMatch ? Number(lastMatch[1]) : 0;
-
-  if (!totalPages) {
-    $('.panel_page_number .group_page a').each((_, el) => {
-      const txt = $(el).text().trim();
-      if (/^\d+$/.test(txt)) {
-        totalPages = Math.max(totalPages, Number(txt));
-      }
-      const href = $(el).attr('href') || '';
-      const pageParam = href.match(/[?&]page=(\d+)/);
-      if (pageParam) {
-        totalPages = Math.max(totalPages, Number(pageParam[1]));
-      }
-    });
-  }
-
-  return {
-    totalStories,
-    totalPages: Math.max(1, totalPages || 1),
-  };
 }
 
 function extractPrimaryTitle(item: MangaDexListItem, origin: 'manga' | 'manhwa'): string {
@@ -957,8 +482,6 @@ function mapMangaDexItemsToList(
   );
 }
 
-const MANGADEX_MAX_WINDOW = 10_000;
-const DEMOGRAPHIC_BUCKETS = ['shounen', 'seinen', 'shoujo', 'josei', 'none'] as const;
 const latestTotalsByFilter = new Map<string, { totalStories: number; totalPages: number }>();
 
 function recordLatestFilterTotal(filterKey: string, totalStories: number, pageSize = 24) {

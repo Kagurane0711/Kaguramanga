@@ -1,33 +1,53 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
   BookOpen,
   ChevronLeft,
   ChevronRight,
   Columns2,
+  Maximize2,
+  Minimize2,
+  Pause,
+  Play,
   ScrollText,
+  ZoomIn,
+  ZoomOut,
 } from 'lucide-react';
 import { mangaApi } from '../services/api.ts';
 import ThemeToggle from '../components/ThemeToggle.tsx';
+import useReaderPrefs, { type PageWidth } from '../store/readerPrefs.ts';
 import useUsers from '../store/users.ts';
 import type { ChapterDetailResponse } from '../types/manga.ts';
 
-type ReadingMode = 'strip' | 'single';
-type PageWidth = 'compact' | 'standard' | 'wide';
+const AUTO_SCROLL_SPEEDS = [1, 2, 3, 4, 5] as const;
 
 export default function MangaReader() {
   const { id, ch } = useParams();
   const navigate = useNavigate();
   const { recordProgress } = useUsers();
+  const {
+    mode,
+    width,
+    fitMode,
+    zoom,
+    setMode,
+    setWidth,
+    setFitMode,
+    setZoom,
+    resetZoom,
+    markChapterRead,
+  } = useReaderPrefs();
 
   const [chapterData, setChapterData] = useState<ChapterDetailResponse | null>(null);
   const [mangaImage, setMangaImage] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [mode, setMode] = useState<ReadingMode>('strip');
-  const [width, setWidth] = useState<PageWidth>('standard');
   const [pageIndex, setPageIndex] = useState(0);
   const [failedPages, setFailedPages] = useState<Record<number, number>>({});
+  const [autoScroll, setAutoScroll] = useState(false);
+  const [scrollSpeed, setScrollSpeed] = useState<(typeof AUTO_SCROLL_SPEEDS)[number]>(2);
+  const scrollRafRef = useRef<number | null>(null);
+  const scrollRemainderRef = useRef(0);
 
   useEffect(() => {
     if (!id || !ch) return;
@@ -36,6 +56,7 @@ export default function MangaReader() {
     setError(null);
     setPageIndex(0);
     setFailedPages({});
+    setAutoScroll(false);
 
     mangaApi
       .getChapter(id, ch)
@@ -45,6 +66,7 @@ export default function MangaReader() {
         const cover = chapRes.data.mangaImage || '';
         setMangaImage(cover);
         window.scrollTo({ top: 0 });
+        markChapterRead(id, ch);
         void recordProgress({
           manga_id: id,
           manga_title: chapRes.data.title,
@@ -64,7 +86,59 @@ export default function MangaReader() {
     return () => {
       active = false;
     };
-  }, [id, ch, recordProgress]);
+  }, [id, ch, recordProgress, markChapterRead]);
+
+  // Smooth auto-scroll loop for vertical strip / manhwa mode
+  useEffect(() => {
+    if (!autoScroll || mode !== 'strip' || loading || error) {
+      if (scrollRafRef.current !== null) {
+        cancelAnimationFrame(scrollRafRef.current);
+        scrollRafRef.current = null;
+      }
+      return;
+    }
+
+    let lastTime = performance.now();
+    const pxPerSecond = scrollSpeed * 42;
+
+    const tick = (now: number) => {
+      const dt = Math.min(0.1, (now - lastTime) / 1000);
+      lastTime = now;
+
+      const maxScroll = document.documentElement.scrollHeight - window.innerHeight;
+      if (window.scrollY >= maxScroll - 2) {
+        setAutoScroll(false);
+        return;
+      }
+
+      const delta = pxPerSecond * dt + scrollRemainderRef.current;
+      const wholePx = Math.floor(delta);
+      scrollRemainderRef.current = delta - wholePx;
+      if (wholePx > 0) {
+        window.scrollBy({ top: wholePx, behavior: 'auto' });
+      }
+      scrollRafRef.current = requestAnimationFrame(tick);
+    };
+
+    scrollRafRef.current = requestAnimationFrame(tick);
+    return () => {
+      if (scrollRafRef.current !== null) {
+        cancelAnimationFrame(scrollRafRef.current);
+        scrollRafRef.current = null;
+      }
+    };
+  }, [autoScroll, mode, scrollSpeed, loading, error]);
+
+  // Pause auto-scroll if user switches tab
+  useEffect(() => {
+    const onVisibility = () => {
+      if (document.visibilityState !== 'visible') {
+        setAutoScroll(false);
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => document.removeEventListener('visibilitychange', onVisibility);
+  }, []);
 
   const chapterOrder = useMemo(() => {
     const raw = chapterData?.chapterListIds || [];
@@ -124,6 +198,7 @@ export default function MangaReader() {
   useEffect(() => {
     if (mode !== 'single') return;
     const onKey = (e: KeyboardEvent) => {
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return;
       if (e.key === 'ArrowRight') changePage(1);
       if (e.key === 'ArrowLeft') changePage(-1);
     };
@@ -134,6 +209,7 @@ export default function MangaReader() {
   const widthClass = useMemo(() => {
     if (width === 'compact') return 'max-w-xl';
     if (width === 'wide') return 'max-w-5xl';
+    if (width === 'full') return 'max-w-none';
     return 'max-w-3xl';
   }, [width]);
 
@@ -236,7 +312,61 @@ export default function MangaReader() {
               <option value="compact">Compact</option>
               <option value="standard">Standard</option>
               <option value="wide">Wide</option>
+              <option value="full">Full Width</option>
             </select>
+
+            {mode === 'single' && (
+              <button
+                type="button"
+                onClick={() => setFitMode(fitMode === 'height' ? 'width' : 'height')}
+                title={fitMode === 'height' ? 'Switch to Fit Width' : 'Switch to Fit Height'}
+                aria-label={fitMode === 'height' ? 'Fit to width' : 'Fit to height'}
+                className="hidden sm:inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium bg-white border border-zinc-300 text-zinc-700 hover:text-zinc-950 dark:bg-zinc-900 dark:border-zinc-700 dark:text-zinc-300 dark:hover:text-white amoled:bg-black amoled:border-zinc-800 rounded-lg whitespace-nowrap transition-colors"
+              >
+                {fitMode === 'height' ? (
+                  <>
+                    <Maximize2 className="w-3.5 h-3.5" />
+                    <span className="hidden lg:inline">Fit Width</span>
+                  </>
+                ) : (
+                  <>
+                    <Minimize2 className="w-3.5 h-3.5" />
+                    <span className="hidden lg:inline">Fit Height</span>
+                  </>
+                )}
+              </button>
+            )}
+
+            <div className="hidden lg:inline-flex items-center bg-white border border-zinc-300 dark:bg-zinc-900 dark:border-zinc-700 amoled:bg-black amoled:border-zinc-800 rounded-lg overflow-hidden">
+              <button
+                type="button"
+                onClick={() => setZoom(zoom - 0.15)}
+                disabled={zoom <= 0.75}
+                aria-label="Zoom out"
+                title="Zoom out"
+                className="p-1.5 text-zinc-600 hover:text-zinc-950 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:text-white dark:hover:bg-zinc-800 disabled:opacity-40 transition-colors"
+              >
+                <ZoomOut className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={resetZoom}
+                title="Reset zoom"
+                className="px-1.5 text-[11px] font-mono-nums font-semibold text-zinc-700 dark:text-zinc-200 hover:text-rose-600 dark:hover:text-rose-400 transition-colors"
+              >
+                {Math.round(zoom * 100)}%
+              </button>
+              <button
+                type="button"
+                onClick={() => setZoom(zoom + 0.15)}
+                disabled={zoom >= 2}
+                aria-label="Zoom in"
+                title="Zoom in"
+                className="p-1.5 text-zinc-600 hover:text-zinc-950 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:text-white dark:hover:bg-zinc-800 disabled:opacity-40 transition-colors"
+              >
+                <ZoomIn className="w-3.5 h-3.5" />
+              </button>
+            </div>
 
             <ThemeToggle variant="dropdown" compact />
           </div>
@@ -274,41 +404,76 @@ export default function MangaReader() {
           </div>
         ) : mode === 'strip' ? (
           <div className={`w-full ${widthClass} flex flex-col items-center`}>
-            {images.map((img, idx) =>
-              (failedPages[idx] || 0) < 0 ? (
-                <div
-                  key={`${img.image}-${idx}-err`}
-                  className="w-full py-16 bg-white dark:bg-[#18181b] amoled:bg-[#0a0a0c] border border-zinc-200 dark:border-zinc-800 amoled:border-zinc-900 flex flex-col items-center justify-center gap-3 text-center"
-                >
-                  <p className="text-xs text-zinc-500 dark:text-zinc-400">
-                    Page {idx + 1} failed to load from upstream CDN.
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => retryPage(idx)}
-                    className="px-3 py-1.5 text-xs font-semibold bg-zinc-100 hover:bg-zinc-200 text-zinc-900 border border-zinc-300 dark:bg-zinc-800 dark:hover:bg-zinc-700 dark:text-white dark:border-zinc-700 amoled:bg-zinc-900 amoled:border-zinc-800 rounded-lg transition-colors"
+            <div
+              className="w-full flex flex-col items-center transition-[width] duration-150"
+              style={zoom !== 1 ? { width: `${Math.round(zoom * 100)}%`, maxWidth: '100%' } : undefined}
+            >
+              {images.map((img, idx) =>
+                (failedPages[idx] || 0) < 0 ? (
+                  <div
+                    key={`${img.image}-${idx}-err`}
+                    className="w-full py-16 bg-white dark:bg-[#18181b] amoled:bg-[#0a0a0c] border border-zinc-200 dark:border-zinc-800 amoled:border-zinc-900 flex flex-col items-center justify-center gap-3 text-center"
                   >
-                    Retry Page {idx + 1}
-                  </button>
-                </div>
-              ) : (
-                <img
-                  key={`${img.image}-${idx}-${failedPages[idx] || 0}`}
-                  src={getPageSrc(img.image, idx)}
-                  alt={img.title || `Page ${idx + 1}`}
-                  loading={idx < 3 ? 'eager' : 'lazy'}
-                  decoding="async"
-                  fetchPriority={idx === 0 ? 'high' : undefined}
-                  referrerPolicy="no-referrer"
-                  onError={() => markPageFailed(idx)}
-                  className="w-full h-auto block select-none bg-zinc-100 dark:bg-zinc-900 amoled:bg-black"
-                />
-              )
-            )}
+                    <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                      Page {idx + 1} failed to load from upstream CDN.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => retryPage(idx)}
+                      className="px-3 py-1.5 text-xs font-semibold bg-zinc-100 hover:bg-zinc-200 text-zinc-900 border border-zinc-300 dark:bg-zinc-800 dark:hover:bg-zinc-700 dark:text-white dark:border-zinc-700 amoled:bg-zinc-900 amoled:border-zinc-800 rounded-lg transition-colors"
+                    >
+                      Retry Page {idx + 1}
+                    </button>
+                  </div>
+                ) : (
+                  <img
+                    key={`${img.image}-${idx}-${failedPages[idx] || 0}`}
+                    src={getPageSrc(img.image, idx)}
+                    alt={img.title || `Page ${idx + 1}`}
+                    loading={idx < 3 ? 'eager' : 'lazy'}
+                    decoding="async"
+                    fetchPriority={idx === 0 ? 'high' : undefined}
+                    referrerPolicy="no-referrer"
+                    onError={() => markPageFailed(idx)}
+                    className="w-full h-auto block select-none bg-zinc-100 dark:bg-zinc-900 amoled:bg-black"
+                  />
+                )
+              )}
+            </div>
+
+            {/* Floating Auto-Scroll Bar for vertical strip / manhwa reading */}
+            <div className="fixed bottom-4 right-4 z-30 flex items-center gap-1.5 bg-white/95 dark:bg-[#18181b]/95 amoled:bg-black/95 backdrop-blur border border-zinc-200 dark:border-zinc-800 amoled:border-zinc-800 rounded-full px-2.5 py-1.5 shadow-lg">
+              <button
+                type="button"
+                onClick={() => setAutoScroll((prev) => !prev)}
+                aria-label={autoScroll ? 'Pause auto-scroll' : 'Start auto-scroll'}
+                title={autoScroll ? 'Pause auto-scroll' : 'Start auto-scroll'}
+                className={`inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold rounded-full transition-colors cursor-pointer ${
+                  autoScroll
+                    ? 'bg-rose-600 text-white hover:bg-rose-700'
+                    : 'bg-zinc-100 text-zinc-800 hover:bg-zinc-200 dark:bg-zinc-800 dark:text-zinc-100 dark:hover:bg-zinc-700'
+                }`}
+              >
+                {autoScroll ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
+                <span>{autoScroll ? 'Pause' : 'Auto'}</span>
+              </button>
+              <select
+                value={scrollSpeed}
+                onChange={(e) => setScrollSpeed(Number(e.target.value) as (typeof AUTO_SCROLL_SPEEDS)[number])}
+                aria-label="Auto-scroll speed"
+                className="px-1.5 py-1 text-[11px] font-mono-nums font-semibold bg-transparent text-zinc-700 dark:text-zinc-200 focus:outline-none cursor-pointer"
+              >
+                {AUTO_SCROLL_SPEEDS.map((spd) => (
+                  <option key={spd} value={spd} className="bg-white dark:bg-zinc-900">
+                    {spd}x
+                  </option>
+                ))}
+              </select>
+            </div>
           </div>
         ) : (
           <div className={`w-full ${widthClass} flex flex-col items-center gap-4`}>
-            <div className="relative w-full flex justify-center bg-zinc-100 dark:bg-zinc-900 amoled:bg-black border border-zinc-200 dark:border-zinc-800 amoled:border-zinc-900 rounded-lg overflow-hidden">
+            <div className="relative w-full flex justify-center bg-zinc-100 dark:bg-zinc-900 amoled:bg-black border border-zinc-200 dark:border-zinc-800 amoled:border-zinc-900 rounded-lg overflow-auto">
               {(failedPages[pageIndex] || 0) < 0 ? (
                 <div className="w-full py-24 flex flex-col items-center justify-center gap-3 text-center">
                   <p className="text-xs text-zinc-500 dark:text-zinc-400">
@@ -329,7 +494,12 @@ export default function MangaReader() {
                   alt={images[pageIndex]?.title || `Page ${pageIndex + 1}`}
                   referrerPolicy="no-referrer"
                   onError={() => markPageFailed(pageIndex)}
-                  className="w-full h-auto max-h-[85vh] object-contain select-none"
+                  style={zoom !== 1 ? { width: `${Math.round(zoom * 100)}%`, maxWidth: 'none' } : undefined}
+                  className={
+                    fitMode === 'width'
+                      ? 'w-full h-auto object-contain select-none'
+                      : 'w-full h-auto max-h-[85vh] object-contain select-none'
+                  }
                 />
               )}
               <button

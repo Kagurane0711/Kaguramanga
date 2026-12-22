@@ -1,18 +1,71 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { BookOpen, Trash2 } from 'lucide-react';
+import { BookOpen, Search, Trash2 } from 'lucide-react';
 import { toast } from 'react-toastify';
 import Navbar from '../components/Navbar.tsx';
 import Footer from '../components/Footer.tsx';
 import DeleteAccountModal from '../components/DeleteAccountModal.tsx';
 import useLoginModal from '../store/loginModal.ts';
+import useReaderPrefs, { SHELF_LABELS, type ReadingShelf } from '../store/readerPrefs.ts';
 import useUsers from '../store/users.ts';
+
+type ShelfFilter = 'all' | ReadingShelf;
+type LibrarySort = 'recent' | 'last_read' | 'title';
 
 export default function Library() {
   const navigate = useNavigate();
   const { user, bookmarks, history, toggleBookmark, signOut, deleteAccount } = useUsers();
+  const { shelves, setShelf } = useReaderPrefs();
   const openLoginModal = useLoginModal((state) => state.openLoginModal);
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
+  const [shelfFilter, setShelfFilter] = useState<ShelfFilter>('all');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [sortBy, setSortBy] = useState<LibrarySort>('recent');
+
+  const lastReadByManga = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const item of history) {
+      map.set(item.manga_id, item.updated_at);
+    }
+    return map;
+  }, [history]);
+
+  const shelfCounts = useMemo(() => {
+    const counts: Record<ShelfFilter, number> = {
+      all: bookmarks.length,
+      reading: 0,
+      plan_to_read: 0,
+      completed: 0,
+      dropped: 0,
+    };
+    for (const bm of bookmarks) {
+      const shelf: ReadingShelf = shelves[bm.manga_id] || 'reading';
+      counts[shelf] += 1;
+    }
+    return counts;
+  }, [bookmarks, shelves]);
+
+  const filteredBookmarks = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    const list = bookmarks.filter((bm) => {
+      const shelf: ReadingShelf = shelves[bm.manga_id] || 'reading';
+      if (shelfFilter !== 'all' && shelf !== shelfFilter) return false;
+      if (q && !bm.title.toLowerCase().includes(q)) return false;
+      return true;
+    });
+
+    return [...list].sort((a, b) => {
+      if (sortBy === 'title') {
+        return a.title.localeCompare(b.title);
+      }
+      if (sortBy === 'last_read') {
+        const aRead = lastReadByManga.get(a.manga_id) || '';
+        const bRead = lastReadByManga.get(b.manga_id) || '';
+        if (aRead !== bRead) return bRead.localeCompare(aRead);
+      }
+      return b.created_at.localeCompare(a.created_at);
+    });
+  }, [bookmarks, shelves, shelfFilter, searchQuery, sortBy, lastReadByManga]);
 
   const handleRemoveBookmark = async (mangaId: string, title: string) => {
     await toggleBookmark({ manga_id: mangaId, title, image: '' });
@@ -137,14 +190,70 @@ export default function Library() {
 
         {/* Saved Bookmarks */}
         <section className="space-y-4">
-          <div className="flex items-baseline justify-between border-b border-zinc-200 dark:border-zinc-800 amoled:border-zinc-900 pb-3">
-            <h2 className="font-display text-xl font-bold text-zinc-950 dark:text-zinc-50">
-              Saved Manga
-            </h2>
-            <span className="text-xs text-zinc-500 dark:text-zinc-400 font-mono-nums">
-              {bookmarks.length} saved
-            </span>
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 border-b border-zinc-200 dark:border-zinc-800 amoled:border-zinc-900 pb-3">
+            <div className="flex items-baseline gap-3">
+              <h2 className="font-display text-xl font-bold text-zinc-950 dark:text-zinc-50">
+                Saved Manga
+              </h2>
+              <span className="text-xs text-zinc-500 dark:text-zinc-400 font-mono-nums">
+                {filteredBookmarks.length} of {bookmarks.length}
+              </span>
+            </div>
+
+            {bookmarks.length > 0 && (
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="relative">
+                  <Search className="w-3.5 h-3.5 text-zinc-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="search"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="Filter library..."
+                    aria-label="Filter saved manga"
+                    className="pl-8 pr-3 py-1.5 text-xs bg-white dark:bg-[#111114] amoled:bg-black text-zinc-900 dark:text-zinc-100 placeholder-zinc-400 border border-zinc-300 dark:border-zinc-700 amoled:border-zinc-800 rounded-lg focus:outline-none focus:border-rose-500 w-44"
+                  />
+                </div>
+                <select
+                  value={sortBy}
+                  onChange={(e) => setSortBy(e.target.value as LibrarySort)}
+                  aria-label="Sort saved manga"
+                  className="px-2.5 py-1.5 text-xs font-medium bg-white dark:bg-[#111114] amoled:bg-black text-zinc-800 dark:text-zinc-200 border border-zinc-300 dark:border-zinc-700 amoled:border-zinc-800 rounded-lg focus:outline-none focus:border-rose-500 cursor-pointer"
+                >
+                  <option value="recent">Recently Saved</option>
+                  <option value="last_read">Last Read</option>
+                  <option value="title">Title (A–Z)</option>
+                </select>
+              </div>
+            )}
           </div>
+
+          {bookmarks.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5">
+              {(['all', 'reading', 'plan_to_read', 'completed', 'dropped'] as ShelfFilter[]).map(
+                (key) => {
+                  const active = shelfFilter === key;
+                  const label = key === 'all' ? 'All' : SHELF_LABELS[key];
+                  return (
+                    <button
+                      key={key}
+                      type="button"
+                      onClick={() => setShelfFilter(key)}
+                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-full border transition-colors cursor-pointer ${
+                        active
+                          ? 'bg-zinc-950 text-white border-zinc-950 dark:bg-zinc-100 dark:text-zinc-950 dark:border-zinc-100'
+                          : 'bg-white text-zinc-600 border-zinc-200 hover:border-zinc-400 dark:bg-[#18181b] dark:text-zinc-300 dark:border-zinc-800 dark:hover:border-zinc-600 amoled:bg-black'
+                      }`}
+                    >
+                      <span>{label}</span>
+                      <span className="font-mono-nums text-[10px] opacity-75">
+                        {shelfCounts[key]}
+                      </span>
+                    </button>
+                  );
+                }
+              )}
+            </div>
+          )}
 
           {bookmarks.length === 0 ? (
             <div className="bg-white dark:bg-[#18181b] amoled:bg-black border border-zinc-200 dark:border-zinc-800 amoled:border-zinc-900 rounded-xl p-10 text-center space-y-3">
@@ -158,53 +267,76 @@ export default function Library() {
                 Browse manga catalog &rarr;
               </Link>
             </div>
+          ) : filteredBookmarks.length === 0 ? (
+            <div className="bg-white dark:bg-[#18181b] amoled:bg-black border border-zinc-200 dark:border-zinc-800 amoled:border-zinc-900 rounded-xl p-10 text-center">
+              <p className="text-sm text-zinc-500 dark:text-zinc-400">
+                No saved titles match your current shelf or filter.
+              </p>
+            </div>
           ) : (
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-4">
-              {bookmarks.map((bm) => (
-                <div
-                  key={bm.manga_id}
-                  className="bg-white dark:bg-[#18181b] amoled:bg-black border border-zinc-200 dark:border-zinc-800 amoled:border-zinc-900 rounded-xl overflow-hidden flex flex-col transition-colors"
-                >
-                  <Link
-                    to={`/manga/${encodeURIComponent(bm.manga_id)}`}
-                    className="aspect-[3/4] bg-zinc-100 dark:bg-zinc-900 amoled:bg-[#0e0e11] overflow-hidden block"
+              {filteredBookmarks.map((bm) => {
+                const shelf: ReadingShelf = shelves[bm.manga_id] || 'reading';
+                return (
+                  <div
+                    key={bm.manga_id}
+                    className="bg-white dark:bg-[#18181b] amoled:bg-black border border-zinc-200 dark:border-zinc-800 amoled:border-zinc-900 rounded-xl overflow-hidden flex flex-col transition-colors"
                   >
-                    {bm.image ? (
-                      <img
-                        src={bm.image}
-                        alt={bm.title}
-                        referrerPolicy="no-referrer"
-                        className="w-full h-full object-cover hover:scale-[1.03] transition-transform duration-200"
-                      />
-                    ) : (
-                      <div className="w-full h-full bg-zinc-900 flex items-center justify-center">
-                        <BookOpen className="w-6 h-6 text-zinc-400" />
-                      </div>
-                    )}
-                  </Link>
-                  <div className="p-3 flex-1 flex flex-col justify-between gap-2">
                     <Link
                       to={`/manga/${encodeURIComponent(bm.manga_id)}`}
-                      className="font-display text-sm font-semibold text-zinc-950 dark:text-zinc-100 hover:text-rose-600 dark:hover:text-rose-400 line-clamp-2"
+                      className="aspect-[3/4] bg-zinc-100 dark:bg-zinc-900 amoled:bg-[#0e0e11] overflow-hidden block"
                     >
-                      {bm.title}
+                      {bm.image ? (
+                        <img
+                          src={bm.image}
+                          alt={bm.title}
+                          referrerPolicy="no-referrer"
+                          className="w-full h-full object-cover hover:scale-[1.03] transition-transform duration-200"
+                        />
+                      ) : (
+                        <div className="w-full h-full bg-zinc-900 flex items-center justify-center">
+                          <BookOpen className="w-6 h-6 text-zinc-400" />
+                        </div>
+                      )}
                     </Link>
-                    <div className="flex items-center justify-between pt-2 border-t border-zinc-100 dark:border-zinc-800 amoled:border-zinc-900">
-                      <span className="text-[11px] text-zinc-500 dark:text-zinc-400 truncate font-mono-nums">
-                        {bm.latest_chapter || 'Saved'}
-                      </span>
-                      <button
-                        type="button"
-                        aria-label={`Remove ${bm.title}`}
-                        onClick={() => void handleRemoveBookmark(bm.manga_id, bm.title)}
-                        className="p-1 text-zinc-400 hover:text-rose-600 dark:hover:text-rose-400 transition-colors"
+                    <div className="p-3 flex-1 flex flex-col justify-between gap-2">
+                      <Link
+                        to={`/manga/${encodeURIComponent(bm.manga_id)}`}
+                        className="font-display text-sm font-semibold text-zinc-950 dark:text-zinc-100 hover:text-rose-600 dark:hover:text-rose-400 line-clamp-2"
                       >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
+                        {bm.title}
+                      </Link>
+                      <div className="space-y-2">
+                        <select
+                          value={shelf}
+                          onChange={(e) => setShelf(bm.manga_id, e.target.value as ReadingShelf)}
+                          aria-label={`Shelf for ${bm.title}`}
+                          className="w-full px-2 py-1 text-[11px] font-medium bg-zinc-50 dark:bg-zinc-900 amoled:bg-black text-zinc-700 dark:text-zinc-300 border border-zinc-200 dark:border-zinc-800 rounded-md focus:outline-none focus:border-rose-500 cursor-pointer"
+                        >
+                          {(Object.keys(SHELF_LABELS) as ReadingShelf[]).map((key) => (
+                            <option key={key} value={key}>
+                              {SHELF_LABELS[key]}
+                            </option>
+                          ))}
+                        </select>
+                        <div className="flex items-center justify-between pt-1.5 border-t border-zinc-100 dark:border-zinc-800 amoled:border-zinc-900">
+                          <span className="text-[11px] text-zinc-500 dark:text-zinc-400 truncate font-mono-nums">
+                            {bm.latest_chapter || 'Saved'}
+                          </span>
+                          <button
+                            type="button"
+                            aria-label={`Remove ${bm.title}`}
+                            onClick={() => void handleRemoveBookmark(bm.manga_id, bm.title)}
+                            className="p-1 text-zinc-400 hover:text-rose-600 dark:hover:text-rose-400 transition-colors cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
                     </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </section>

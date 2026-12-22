@@ -1,0 +1,17 @@
+{
+  "name": "Kagura Manga",
+  "short_name": "Kagura",
+  "description": "Discover, search, and read Japanese Manga and Korean Manhwa seamlessly.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#111114",
+  "theme_color": "#e11d48",
+  "icons": [
+    {
+      "src": "/logo.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
