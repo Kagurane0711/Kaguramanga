@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { BookOpen } from 'lucide-react';
+import { mangaApi } from '../services/api.ts';
 import type { MangaListItem } from '../types/manga.ts';
 
 interface MangaCardProps {
@@ -10,9 +11,15 @@ interface MangaCardProps {
 export default function MangaCard({ manga }: MangaCardProps) {
   const [imgFailed, setImgFailed] = useState(false);
 
+  const handlePrefetch = () => {
+    mangaApi.prefetchDetail(manga.id);
+  };
+
   return (
     <Link
       to={`/manga/${encodeURIComponent(manga.id)}`}
+      onMouseEnter={handlePrefetch}
+      onFocus={handlePrefetch}
       className="group flex flex-col bg-white dark:bg-[#18181b] amoled:bg-black border border-zinc-200 dark:border-zinc-800 amoled:border-zinc-900 rounded-xl overflow-hidden hover:border-zinc-400 dark:hover:border-zinc-600 amoled:hover:border-zinc-700 transition-colors"
     >
       <div className="relative aspect-[3/4] bg-zinc-100 dark:bg-zinc-900 amoled:bg-zinc-950 overflow-hidden">

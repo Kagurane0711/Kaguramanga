@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { BookOpen, Search, Trash2 } from 'lucide-react';
 import { toast } from 'react-toastify';
@@ -14,13 +14,18 @@ type LibrarySort = 'recent' | 'last_read' | 'title';
 
 export default function Library() {
   const navigate = useNavigate();
-  const { user, bookmarks, history, toggleBookmark, signOut, deleteAccount } = useUsers();
+  const { user, bookmarks, history, ensureAuthLoaded, toggleBookmark, signOut, deleteAccount } =
+    useUsers();
   const { shelves, setShelf } = useReaderPrefs();
   const openLoginModal = useLoginModal((state) => state.openLoginModal);
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
   const [shelfFilter, setShelfFilter] = useState<ShelfFilter>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [sortBy, setSortBy] = useState<LibrarySort>('recent');
+
+  useEffect(() => {
+    void ensureAuthLoaded().catch(() => {});
+  }, [ensureAuthLoaded]);
 
   const lastReadByManga = useMemo(() => {
     const map = new Map<string, string>();

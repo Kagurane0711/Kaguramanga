@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import net from 'node:net';
 import { Readable } from 'node:stream';
 import type { ReadableStream as WebReadableStream } from 'node:stream/web';
@@ -135,10 +136,20 @@ export function createApiRouter() {
   // Bounded LRU cache for cover thumbnails (<= 250 KB each, 30 MB cap)
   const MAX_COVER_CACHE_BYTES = 30 * 1024 * 1024;
   const MAX_COVER_ITEM_BYTES = 250 * 1024;
-  const coverCache = new Map<string, { buf: Buffer; contentType: string; expiresAt: number }>();
+  interface CachedCoverEntry {
+    buf: Buffer;
+    contentType: string;
+    etag: string;
+    expiresAt: number;
+  }
+  const coverCache = new Map<string, CachedCoverEntry>();
+  const coverInFlight = new Map<string, Promise<CachedCoverEntry | null>>();
   let coverCacheBytes = 0;
 
-  const getCachedCover = (url: string) => {
+  const computeEtag = (buf: Buffer): string =>
+    `"${createHash('sha1').update(buf).digest('base64url').slice(0, 20)}"`;
+
+  const getCachedCover = (url: string): CachedCoverEntry | null => {
     const hit = coverCache.get(url);
     if (!hit) return null;
     if (Date.now() > hit.expiresAt) {
@@ -151,8 +162,12 @@ export function createApiRouter() {
     return hit;
   };
 
-  const setCachedCover = (url: string, buf: Buffer, contentType: string) => {
-    if (buf.byteLength > MAX_COVER_ITEM_BYTES) return;
+  const setCachedCover = (
+    url: string,
+    buf: Buffer,
+    contentType: string
+  ): CachedCoverEntry | null => {
+    if (buf.byteLength > MAX_COVER_ITEM_BYTES) return null;
     const prev = coverCache.get(url);
     if (prev) {
       coverCacheBytes -= prev.buf.byteLength;
@@ -165,12 +180,27 @@ export function createApiRouter() {
       if (oldest) coverCacheBytes -= oldest.buf.byteLength;
       coverCache.delete(oldestKey);
     }
-    coverCache.set(url, {
+    const entry: CachedCoverEntry = {
       buf,
       contentType,
+      etag: computeEtag(buf),
       expiresAt: Date.now() + 60 * 60 * 1000,
-    });
+    };
+    coverCache.set(url, entry);
     coverCacheBytes += buf.byteLength;
+    return entry;
+  };
+
+  const sendCachedCover = (req: Request, res: Response, entry: CachedCoverEntry) => {
+    res.setHeader('ETag', entry.etag);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
+    res.setHeader('Cache-Control', 'public, max-age=86400, s-maxage=604800, immutable');
+    if (req.headers['if-none-match'] === entry.etag) {
+      return res.status(304).end();
+    }
+    res.setHeader('Content-Type', entry.contentType);
+    return res.send(entry.buf);
   };
 
   router.get('/health', (_req: Request, res: Response) => {
@@ -297,7 +327,7 @@ export function createApiRouter() {
     }
   });
 
-  // --- Hardened Image Proxy (allowlist + redirect re-check + raster-only MIME + size cap) ---
+  // --- Hardened Image Proxy (allowlist + redirect re-check + raster-only MIME + size cap + LRU/ETag + dedup) ---
   router.get('/proxy/image', async (req: Request, res: Response) => {
     const target = typeof req.query.url === 'string' ? req.query.url.trim() : '';
     if (!target || target.length > 2048) {
@@ -309,16 +339,37 @@ export function createApiRouter() {
       return res.status(403).send('Image host is not allowed');
     }
 
+    const cacheKey = initialParsed.toString();
+
     try {
-      // Fast path: serve cached cover thumbnails directly from memory (<1ms)
-      const cached = getCachedCover(initialParsed.toString());
+      // Fast path: serve cached cover thumbnails directly from memory (<1ms) with ETag/304
+      const cached = getCachedCover(cacheKey);
       if (cached) {
-        res.setHeader('Content-Type', cached.contentType);
-        res.setHeader('X-Content-Type-Options', 'nosniff');
-        res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
-        res.setHeader('Cache-Control', 'public, max-age=86400, s-maxage=604800, immutable');
-        return res.send(cached.buf);
+        return sendCachedCover(req, res, cached);
       }
+
+      // Deduplicate concurrent requests for the same uncached cover thumbnail
+      const existingInFlight = coverInFlight.get(cacheKey);
+      if (existingInFlight) {
+        const shared = await existingInFlight;
+        if (shared) {
+          return sendCachedCover(req, res, shared);
+        }
+      }
+
+      let resolveInFlight: ((entry: CachedCoverEntry | null) => void) | null = null;
+      let inFlightSettled = false;
+      const settleInFlight = (entry: CachedCoverEntry | null) => {
+        if (inFlightSettled) return;
+        inFlightSettled = true;
+        resolveInFlight?.(entry);
+        coverInFlight.delete(cacheKey);
+      };
+
+      const inFlightPromise = new Promise<CachedCoverEntry | null>((resolve) => {
+        resolveInFlight = resolve;
+      });
+      coverInFlight.set(cacheKey, inFlightPromise);
 
       const fetchValidatedImage = async (startUrl: URL): Promise<globalThis.Response | null> => {
         let currentUrl = startUrl;
@@ -362,12 +413,21 @@ export function createApiRouter() {
         return null;
       };
 
-      const upstream = await fetchValidatedImage(initialParsed);
+      let upstream: globalThis.Response | null;
+      try {
+        upstream = await fetchValidatedImage(initialParsed);
+      } catch (err) {
+        settleInFlight(null);
+        throw err;
+      }
+
       if (!upstream) {
+        settleInFlight(null);
         return res.status(403).send('Image redirect blocked');
       }
 
       if (!upstream.ok) {
+        settleInFlight(null);
         return res.status(upstream.status).send('Failed to load image');
       }
 
@@ -376,29 +436,43 @@ export function createApiRouter() {
         .trim()
         .toLowerCase();
       if (!SAFE_RASTER_IMAGE_TYPES.has(rawContentType)) {
+        settleInFlight(null);
         return res.status(415).send('Unsupported image content type');
       }
 
       const contentLength = Number(upstream.headers.get('content-length') || '0');
       if (contentLength > MAX_PROXY_IMAGE_BYTES) {
+        settleInFlight(null);
         return res.status(413).send('Image exceeds size limit');
       }
 
-      res.setHeader('Content-Type', rawContentType);
-      res.setHeader('X-Content-Type-Options', 'nosniff');
-      res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
-      res.setHeader('Cache-Control', 'public, max-age=86400, s-maxage=604800, immutable');
-
       if (contentLength > 0 && contentLength <= MAX_COVER_ITEM_BYTES) {
-        const buf = Buffer.from(await upstream.arrayBuffer());
-        setCachedCover(initialParsed.toString(), buf, rawContentType);
-        return res.send(buf);
+        try {
+          const buf = Buffer.from(await upstream.arrayBuffer());
+          const entry = setCachedCover(cacheKey, buf, rawContentType);
+          settleInFlight(entry);
+          if (entry) {
+            return sendCachedCover(req, res, entry);
+          }
+          res.setHeader('Content-Type', rawContentType);
+          res.setHeader('X-Content-Type-Options', 'nosniff');
+          res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
+          res.setHeader('Cache-Control', 'public, max-age=86400, s-maxage=604800, immutable');
+          return res.send(buf);
+        } catch (err) {
+          settleInFlight(null);
+          throw err;
+        }
       }
 
-      if (upstream.body) {
-        if (contentLength > 0) {
-          res.setHeader('Content-Length', String(contentLength));
-        }
+      // Known large image (> 250 KB): stream directly and release waiters immediately
+      if (contentLength > MAX_COVER_ITEM_BYTES && upstream.body) {
+        settleInFlight(null);
+        res.setHeader('Content-Type', rawContentType);
+        res.setHeader('Content-Length', String(contentLength));
+        res.setHeader('X-Content-Type-Options', 'nosniff');
+        res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
+        res.setHeader('Cache-Control', 'public, max-age=86400, s-maxage=604800, immutable');
         const nodeStream = Readable.fromWeb(upstream.body as unknown as WebReadableStream);
         let streamedBytes = 0;
         nodeStream.on('data', (chunk: Buffer) => {
@@ -418,13 +492,89 @@ export function createApiRouter() {
         return;
       }
 
+      // Chunked response without Content-Length: buffer up to 250 KB so small covers are cached
+      if (upstream.body) {
+        const reader = upstream.body.getReader();
+        const buffered: Buffer[] = [];
+        let totalBytes = 0;
+        let overflowed = false;
+
+        try {
+          while (true) {
+            const { value, done } = await reader.read();
+            if (done) break;
+            if (!value) continue;
+            const chunk = Buffer.from(value);
+            totalBytes += chunk.byteLength;
+
+            if (totalBytes > MAX_PROXY_IMAGE_BYTES) {
+              settleInFlight(null);
+              void reader.cancel().catch(() => {});
+              if (!res.headersSent) {
+                return res.status(413).send('Image exceeds size limit');
+              }
+              return res.end();
+            }
+
+            if (!overflowed && totalBytes <= MAX_COVER_ITEM_BYTES) {
+              buffered.push(chunk);
+              continue;
+            }
+
+            if (!overflowed) {
+              overflowed = true;
+              settleInFlight(null);
+              res.setHeader('Content-Type', rawContentType);
+              res.setHeader('X-Content-Type-Options', 'nosniff');
+              res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
+              res.setHeader('Cache-Control', 'public, max-age=86400, s-maxage=604800, immutable');
+              for (const b of buffered) {
+                res.write(b);
+              }
+              buffered.length = 0;
+            }
+
+            res.write(chunk);
+          }
+
+          if (overflowed) {
+            return res.end();
+          }
+
+          const buf = Buffer.concat(buffered, totalBytes);
+          const entry = setCachedCover(cacheKey, buf, rawContentType);
+          settleInFlight(entry);
+          if (entry) {
+            return sendCachedCover(req, res, entry);
+          }
+          res.setHeader('Content-Type', rawContentType);
+          res.setHeader('X-Content-Type-Options', 'nosniff');
+          res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
+          res.setHeader('Cache-Control', 'public, max-age=86400, s-maxage=604800, immutable');
+          return res.send(buf);
+        } catch (err) {
+          settleInFlight(null);
+          throw err;
+        }
+      }
+
       const buf = Buffer.from(await upstream.arrayBuffer());
       if (buf.byteLength > MAX_PROXY_IMAGE_BYTES) {
+        settleInFlight(null);
         return res.status(413).send('Image exceeds size limit');
       }
-      setCachedCover(initialParsed.toString(), buf, rawContentType);
+      const entry = setCachedCover(cacheKey, buf, rawContentType);
+      settleInFlight(entry);
+      if (entry) {
+        return sendCachedCover(req, res, entry);
+      }
+      res.setHeader('Content-Type', rawContentType);
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
+      res.setHeader('Cache-Control', 'public, max-age=86400, s-maxage=604800, immutable');
       res.send(buf);
     } catch (err) {
+      coverInFlight.delete(cacheKey);
       console.error('Image proxy error:', err);
       if (!res.headersSent) {
         res.status(502).send('Image proxy error');

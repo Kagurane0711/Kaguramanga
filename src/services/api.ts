@@ -1,4 +1,3 @@
-import axios from 'axios';
 import type {
   ChapterDetailResponse,
   MangaDetailResponse,
@@ -34,48 +33,112 @@ export function resolveMediaUrl(url?: string): string {
   return '';
 }
 
-const api = axios.create({
-  baseURL: API_BASE_URL,
-});
+async function fetchJson<T>(
+  path: string,
+  params?: Record<string, string | number | undefined>
+): Promise<T> {
+  const base = API_BASE_URL.replace(/\/+$/, '');
+  const cleanPath = path.startsWith('/') ? path : `/${path}`;
+  let url = `${base}${cleanPath}`;
+
+  if (params) {
+    const search = new URLSearchParams();
+    for (const [k, v] of Object.entries(params)) {
+      if (v !== undefined && v !== null) {
+        search.set(k, String(v));
+      }
+    }
+    const qs = search.toString();
+    if (qs) url += `?${qs}`;
+  }
+
+  const res = await fetch(url, {
+    headers: { Accept: 'application/json' },
+  });
+
+  if (!res.ok) {
+    let message = `Request failed with status code ${res.status}`;
+    try {
+      const body = (await res.json()) as { message?: string };
+      if (body?.message) message = body.message;
+    } catch {
+      // Keep default status message
+    }
+    throw new Error(message);
+  }
+
+  return (await res.json()) as T;
+}
 
 interface ClientCacheEntry<T> {
   data: T;
-  expiresAt: number;
+  freshUntil: number;
+  staleUntil: number;
 }
 
 const clientCache = new Map<string, ClientCacheEntry<unknown>>();
 const clientInFlight = new Map<string, Promise<unknown>>();
 
+function setClientCached<T>(key: string, data: T, freshMs: number, staleMs: number) {
+  if (clientCache.has(key)) {
+    clientCache.delete(key);
+  } else if (clientCache.size >= 120) {
+    const oldestKey = clientCache.keys().next().value;
+    if (oldestKey) clientCache.delete(oldestKey);
+  }
+  const now = Date.now();
+  clientCache.set(key, {
+    data,
+    freshUntil: now + freshMs,
+    staleUntil: now + Math.max(freshMs, staleMs),
+  });
+}
+
 function cachedClientGet<T>(
   key: string,
-  ttlMs: number,
+  freshMs: number,
   fetcher: () => Promise<T>,
-  options: { bypassCache?: boolean } = {}
+  options: { bypassCache?: boolean; staleMs?: number } = {}
 ): Promise<{ data: T }> {
+  const staleMs = options.staleMs ?? freshMs * 5;
   const now = Date.now();
   const hit = clientCache.get(key) as ClientCacheEntry<T> | undefined;
-  if (!options.bypassCache && hit && now < hit.expiresAt) {
+
+  if (!options.bypassCache && hit && now < hit.freshUntil) {
+    // Promote LRU position
+    clientCache.delete(key);
+    clientCache.set(key, hit);
     return Promise.resolve({ data: hit.data });
   }
 
-  const inflight = clientInFlight.get(key) as Promise<{ data: T }> | undefined;
-  if (inflight) return inflight;
+  const startRefresh = (): Promise<{ data: T }> => {
+    const inflight = clientInFlight.get(key) as Promise<{ data: T }> | undefined;
+    if (inflight) return inflight;
 
-  const promise = fetcher()
-    .then((data) => {
-      if (clientCache.size > 120) {
-        const oldestKey = clientCache.keys().next().value;
-        if (oldestKey) clientCache.delete(oldestKey);
-      }
-      clientCache.set(key, { data, expiresAt: Date.now() + ttlMs });
-      return { data };
-    })
-    .finally(() => {
-      clientInFlight.delete(key);
+    const promise = fetcher()
+      .then((data) => {
+        setClientCached(key, data, freshMs, staleMs);
+        return { data };
+      })
+      .finally(() => {
+        clientInFlight.delete(key);
+      });
+
+    clientInFlight.set(key, promise);
+    return promise;
+  };
+
+  // Client-side stale-while-revalidate: serve cached response instantly while refreshing in background
+  if (!options.bypassCache && hit && now < hit.staleUntil) {
+    clientCache.delete(key);
+    clientCache.set(key, hit);
+    void startRefresh().catch(() => {
+      // Keep serving stale entry until staleUntil expires
     });
+    return Promise.resolve({ data: hit.data });
+  }
 
-  clientInFlight.set(key, promise);
-  return promise;
+  return startRefresh();
 }
 
 const PAGE_SIZE = 24;
@@ -127,16 +190,21 @@ async function fetchCatalogList(
   const filterKey = `${origin}:${normalized.type}:${normalized.state}:${normalized.category}`;
   const key = `${origin}List:${normalized.page}:${normalized.type}:${normalized.state}:${normalized.category}`;
 
-  const result = await cachedClientGet<MangaListResponse>(key, 60_000, async () => {
-    const res = await api.get<MangaListResponse>(endpoint, { params: normalized });
-    return syncListTotals(filterKey, {
-      ...res.data,
-      mangaList: (res.data.mangaList || []).map((m) => ({
-        ...m,
-        image: resolveMediaUrl(m.image),
-      })),
-    });
-  });
+  const result = await cachedClientGet<MangaListResponse>(
+    key,
+    60_000,
+    async () => {
+      const data = await fetchJson<MangaListResponse>(endpoint, normalized);
+      return syncListTotals(filterKey, {
+        ...data,
+        mangaList: (data.mangaList || []).map((m) => ({
+          ...m,
+          image: resolveMediaUrl(m.image),
+        })),
+      });
+    },
+    { staleMs: 5 * 60_000 }
+  );
 
   const latest = latestFilterTotals.get(filterKey);
   if (
@@ -160,32 +228,38 @@ async function fetchCatalogList(
 
 export const mangaApi = {
   getGenres: async () => {
-    return cachedClientGet<{ genres: MetaOption[] }>('genres', 60 * 60_000, async () => {
-      const res = await api.get<{ genres: MetaOption[] }>('/genres');
-      return res.data;
-    });
+    return cachedClientGet<{ genres: MetaOption[] }>(
+      'genres',
+      60 * 60_000,
+      () => fetchJson<{ genres: MetaOption[] }>('/genres'),
+      { staleMs: 24 * 60 * 60_000 }
+    );
   },
 
   getFeatured: async (origin: 'manga' | 'manhwa' = 'manga') => {
     const key = `featured:daily:${origin}`;
-    return cachedClientGet<{ featured: MangaListResponse['mangaList'][number] | null; window: '24h' | '72h' | 'popular' }>(
+    return cachedClientGet<{
+      featured: MangaListResponse['mangaList'][number] | null;
+      window: '24h' | '72h' | 'popular';
+    }>(
       key,
       5 * 60_000,
       async () => {
-        const res = await api.get<{
+        const data = await fetchJson<{
           featured: MangaListResponse['mangaList'][number] | null;
           window: '24h' | '72h' | 'popular';
-        }>('/featured', { params: { origin } });
+        }>('/featured', { origin });
         return {
-          ...res.data,
-          featured: res.data.featured
+          ...data,
+          featured: data.featured
             ? {
-                ...res.data.featured,
-                image: resolveMediaUrl(res.data.featured.image),
+                ...data.featured,
+                image: resolveMediaUrl(data.featured.image),
               }
             : null,
         };
-      }
+      },
+      { staleMs: 15 * 60_000 }
     );
   },
 
@@ -199,33 +273,39 @@ export const mangaApi = {
       key,
       60_000,
       async () => {
-        const res = await api.get<MangaDetailResponse>(`/manga/${encodeURIComponent(id)}`, {
-          params: options.refresh ? { refresh: '1' } : undefined,
-        });
+        const data = await fetchJson<MangaDetailResponse>(
+          `/manga/${encodeURIComponent(id)}`,
+          options.refresh ? { refresh: '1' } : undefined
+        );
         return {
-          ...res.data,
-          imageUrl: resolveMediaUrl(res.data.imageUrl),
+          ...data,
+          imageUrl: resolveMediaUrl(data.imageUrl),
         };
       },
-      { bypassCache: options.refresh }
+      { bypassCache: options.refresh, staleMs: 5 * 60_000 }
     );
   },
 
   getChapter: async (id: string, chapterId: string) => {
     const key = `chapter:${id}:${chapterId}`;
-    return cachedClientGet<ChapterDetailResponse>(key, 5 * 60_000, async () => {
-      const res = await api.get<ChapterDetailResponse>(
-        `/manga/${encodeURIComponent(id)}/${encodeURIComponent(chapterId)}`
-      );
-      return {
-        ...res.data,
-        mangaImage: resolveMediaUrl(res.data.mangaImage),
-        images: (res.data.images || []).map((img) => ({
-          ...img,
-          image: resolveMediaUrl(img.image),
-        })),
-      };
-    });
+    return cachedClientGet<ChapterDetailResponse>(
+      key,
+      5 * 60_000,
+      async () => {
+        const data = await fetchJson<ChapterDetailResponse>(
+          `/manga/${encodeURIComponent(id)}/${encodeURIComponent(chapterId)}`
+        );
+        return {
+          ...data,
+          mangaImage: resolveMediaUrl(data.mangaImage),
+          images: (data.images || []).map((img) => ({
+            ...img,
+            image: resolveMediaUrl(img.image),
+          })),
+        };
+      },
+      { staleMs: 30 * 60_000 }
+    );
   },
 
   prefetchChapter: (id: string, chapterId: string) => {
@@ -234,21 +314,38 @@ export const mangaApi = {
     });
   },
 
-  search: async (query: string, page = 1) => {
-    const key = `search:${query.trim().toLowerCase()}:${page}`;
-    return cachedClientGet<SearchResponse>(key, 2 * 60_000, async () => {
-      const res = await api.get<SearchResponse>(`/search/${encodeURIComponent(query)}`, {
-        params: { page },
-      });
-      return {
-        ...res.data,
-        mangaList: (res.data.mangaList || []).map((m) => ({
-          ...m,
-          image: resolveMediaUrl(m.image),
-        })),
-      };
+  prefetchDetail: (id: string) => {
+    if (!id) return;
+    void mangaApi.getDetail(id).catch(() => {
+      // Ignore hover prefetch errors
     });
   },
+
+  search: async (query: string, page = 1) => {
+    const key = `search:${query.trim().toLowerCase()}:${page}`;
+    return cachedClientGet<SearchResponse>(
+      key,
+      2 * 60_000,
+      async () => {
+        const data = await fetchJson<SearchResponse>(
+          `/search/${encodeURIComponent(query)}`,
+          { page }
+        );
+        return {
+          ...data,
+          mangaList: (data.mangaList || []).map((m) => ({
+            ...m,
+            image: resolveMediaUrl(m.image),
+          })),
+        };
+      },
+      { staleMs: 10 * 60_000 }
+    );
+  },
+};
+
+const api = {
+  get: fetchJson,
 };
 
 export default api;

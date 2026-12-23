@@ -215,20 +215,22 @@ export default function Navbar() {
       {mobileMenuOpen && (
         <div className="md:hidden border-t border-zinc-200 dark:border-zinc-800 amoled:border-zinc-900 bg-white dark:bg-[#18181b] amoled:bg-black px-4 py-3 space-y-2">
           <div className="space-y-1">
-            {navLinks.map((link) => (
-              <Link
-                key={link.label}
-                to={link.to}
-                onClick={() => setMobileMenuOpen(false)}
-                className={`block px-3 py-2.5 rounded-lg text-sm font-medium ${
-                  isActive(link.to)
-                    ? 'text-rose-600 dark:text-rose-400 bg-rose-50 dark:bg-rose-950/40'
-                    : 'text-zinc-700 dark:text-zinc-300 hover:bg-zinc-50 dark:hover:bg-zinc-800/60 amoled:hover:bg-zinc-900'
-                }`}
-              >
-                {link.label}
-              </Link>
-            ))}
+            {navLinks
+              .filter((link) => link.to !== '/search')
+              .map((link) => (
+                <Link
+                  key={link.label}
+                  to={link.to}
+                  onClick={() => setMobileMenuOpen(false)}
+                  className={`block px-3 py-2.5 rounded-lg text-sm font-medium ${
+                    isActive(link.to)
+                      ? 'text-rose-600 dark:text-rose-400 bg-rose-50 dark:bg-rose-950/40'
+                      : 'text-zinc-700 dark:text-zinc-300 hover:bg-zinc-50 dark:hover:bg-zinc-800/60 amoled:hover:bg-zinc-900'
+                  }`}
+                >
+                  {link.label}
+                </Link>
+              ))}
           </div>
 
           <div className="pt-2 border-t border-zinc-100 dark:border-zinc-800 amoled:border-zinc-900 space-y-2.5">

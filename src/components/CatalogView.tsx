@@ -150,7 +150,7 @@ export default function CatalogView({ origin }: CatalogViewProps) {
 
       <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-8">
         {/* Featured Spotlight */}
-        {featured && !loading && (
+        {featured && (!loading || Boolean(dailyFeatured)) && (
           <section className="bg-white dark:bg-[#18181b] amoled:bg-black border border-zinc-200 dark:border-zinc-800 amoled:border-zinc-900 rounded-2xl overflow-hidden">
             <div className="flex flex-col sm:flex-row items-stretch">
               <div className="flex-1 min-w-0 p-6 sm:p-7 lg:p-8 flex flex-col justify-between gap-5">

@@ -1,11 +1,10 @@
 import { Suspense, lazy, useEffect } from 'react';
 import { Routes, Route, useNavigate } from 'react-router-dom';
-import { ToastContainer } from 'react-toastify';
+import AppToastContainer from './components/AppToastContainer.tsx';
 import ErrorBoundary from './components/ErrorBoundary.tsx';
 import LoginModal from './components/LoginModal.tsx';
 import Home from './routes/Home.tsx';
 import useLoginModal from './store/loginModal.ts';
-import useTheme from './store/theme.ts';
 import useUsers from './store/users.ts';
 
 const Manhwa = lazy(() => import('./routes/Manhwa.tsx'));
@@ -37,7 +36,6 @@ function RouteFallback() {
 }
 
 export default function App() {
-  const { theme } = useTheme();
   const initAuth = useUsers((state) => state.initAuth);
   const { isOpen: loginModalOpen, closeLoginModal } = useLoginModal();
 
@@ -47,12 +45,7 @@ export default function App() {
 
   return (
     <ErrorBoundary>
-      <ToastContainer
-        position="top-center"
-        autoClose={2500}
-        newestOnTop
-        theme={theme === 'light' ? 'light' : 'dark'}
-      />
+      <AppToastContainer />
       <Suspense fallback={<RouteFallback />}>
         <Routes>
           <Route path="/" element={<Home />} />

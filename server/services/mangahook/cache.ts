@@ -17,27 +17,40 @@ interface SlugCacheEntry {
   expiresAt: number;
 }
 
+const MAX_RESPONSE_CACHE_ENTRIES = 300;
+const MAX_SLUG_CACHE_ENTRIES = 2000;
+const MAX_COOLDOWN_ENTRIES = 500;
+
 const responseCache = new Map<string, CacheEntry<unknown>>();
 export const inFlightRequests = new Map<string, Promise<unknown>>();
 const forceRefreshCooldowns = new Map<string, number>();
 const FORCE_REFRESH_COOLDOWN_MS = 15_000;
 
+function promoteLru<K, V>(map: Map<K, V>, key: K, value: V) {
+  map.delete(key);
+  map.set(key, value);
+}
+
 export function getCached<T>(key: string): T | null {
   const hit = responseCache.get(key);
   if (!hit) return null;
-  if (Date.now() > hit.freshUntil) {
-    if (Date.now() > hit.staleUntil) {
+  const now = Date.now();
+  if (now > hit.freshUntil) {
+    if (now > hit.staleUntil) {
       responseCache.delete(key);
     }
     return null;
   }
+  promoteLru(responseCache, key, hit);
   return hit.value as T;
 }
 
 export function setCached<T>(key: string, value: T, freshMs: number, staleMs = freshMs * 4) {
-  if (responseCache.size > 300) {
-    const firstKey = responseCache.keys().next().value;
-    if (firstKey) responseCache.delete(firstKey);
+  if (responseCache.has(key)) {
+    responseCache.delete(key);
+  } else if (responseCache.size >= MAX_RESPONSE_CACHE_ENTRIES) {
+    const oldestKey = responseCache.keys().next().value;
+    if (oldestKey) responseCache.delete(oldestKey);
   }
   const now = Date.now();
   responseCache.set(key, {
@@ -53,7 +66,9 @@ export function canBypassCache(key: string): boolean {
   if (now - last < FORCE_REFRESH_COOLDOWN_MS) {
     return false;
   }
-  if (forceRefreshCooldowns.size >= 500) {
+  if (forceRefreshCooldowns.has(key)) {
+    forceRefreshCooldowns.delete(key);
+  } else if (forceRefreshCooldowns.size >= MAX_COOLDOWN_ENTRIES) {
     const oldestKey = forceRefreshCooldowns.keys().next().value;
     if (oldestKey) forceRefreshCooldowns.delete(oldestKey);
   }
@@ -72,6 +87,7 @@ export async function cachedFetch<T>(
   const hit = responseCache.get(key) as CacheEntry<T> | undefined;
 
   if (!options.bypassCache && hit && now < hit.freshUntil) {
+    promoteLru(responseCache, key, hit);
     return hit.value;
   }
 
@@ -92,6 +108,7 @@ export async function cachedFetch<T>(
 
   // Serve stale immediately while refreshing in the background (unless explicit bypass requested)
   if (!options.bypassCache && hit && now < hit.staleUntil) {
+    promoteLru(responseCache, key, hit);
     void startRefresh().catch(() => {
       // Keep serving stale entry until staleUntil expires
     });
@@ -111,13 +128,16 @@ export function getCachedSlugMatch(key: string): { hit: boolean; value: Resolved
     slugMatchCache.delete(key);
     return { hit: false, value: null };
   }
+  promoteLru(slugMatchCache, key, entry);
   return { hit: true, value: entry.value };
 }
 
 export function setCachedSlugMatch(key: string, value: ResolvedHookCard | null) {
-  if (slugMatchCache.size > 2000) {
-    const firstKey = slugMatchCache.keys().next().value;
-    if (firstKey) slugMatchCache.delete(firstKey);
+  if (slugMatchCache.has(key)) {
+    slugMatchCache.delete(key);
+  } else if (slugMatchCache.size >= MAX_SLUG_CACHE_ENTRIES) {
+    const oldestKey = slugMatchCache.keys().next().value;
+    if (oldestKey) slugMatchCache.delete(oldestKey);
   }
   slugMatchCache.set(key, { value, expiresAt: Date.now() + 12 * 60 * 60 * 1000 });
 }

@@ -22,5 +22,30 @@ export default defineConfig(() => {
       // Disable file watching when DISABLE_HMR is true to save CPU during agent edits.
       watch: process.env.DISABLE_HMR === 'true' ? null : {},
     },
+    build: {
+      rolldownOptions: {
+        output: {
+          codeSplitting: {
+            groups: [
+              {
+                name: 'react-vendor',
+                test: /node_modules[\\/](react|react-dom|react-router|react-router-dom|scheduler)[\\/]/,
+                priority: 20,
+              },
+              {
+                name: 'firebase-vendor',
+                test: /node_modules[\\/](firebase|@firebase)[\\/]/,
+                priority: 15,
+              },
+              {
+                name: 'ui-vendor',
+                test: /node_modules[\\/](lucide-react|react-toastify|zustand)[\\/]/,
+                priority: 10,
+              },
+            ],
+          },
+        },
+      },
+    },
   };
 });

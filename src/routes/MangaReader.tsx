@@ -72,6 +72,7 @@ export default function MangaReader() {
   const wheelResetTimerRef = useRef<number | null>(null);
   const bottomReachedAtRef = useRef<number | null>(null);
   const stripTouchStartRef = useRef<{ y: number; atBottom: boolean } | null>(null);
+  const preloadedUrlsRef = useRef<Set<string>>(new Set());
   const isSwipeMode = mode === 'swipe_ltr' || mode === 'swipe_rtl';
 
   useEffect(() => {
@@ -87,6 +88,7 @@ export default function MangaReader() {
     wheelAccumRef.current = 0;
     bottomReachedAtRef.current = null;
     stripTouchStartRef.current = null;
+    preloadedUrlsRef.current.clear();
     if (wheelResetTimerRef.current !== null) {
       window.clearTimeout(wheelResetTimerRef.current);
       wheelResetTimerRef.current = null;
@@ -328,6 +330,29 @@ export default function MangaReader() {
     if (!id || !nextChapter?.id || loading) return;
     mangaApi.prefetchChapter(id, nextChapter.id);
   }, [id, nextChapter?.id, loading]);
+
+  // Preload adjacent logical pages (next 2, previous 1) in Swipe mode for instant turns
+  useEffect(() => {
+    if (!isSwipeMode || loading || error || logicalPages.length === 0) return;
+    const targets = [
+      activePageIndex + 1,
+      activePageIndex + 2,
+      activePageIndex - 1,
+    ].filter((idx) => idx >= 0 && idx < logicalPages.length);
+
+    for (const targetPage of targets) {
+      const indices = logicalPages[targetPage] || [];
+      for (const imgIdx of indices) {
+        const rawUrl = images[imgIdx]?.image;
+        if (!rawUrl || preloadedUrlsRef.current.has(rawUrl)) continue;
+        preloadedUrlsRef.current.add(rawUrl);
+        const preload = new Image();
+        preload.decoding = 'async';
+        preload.referrerPolicy = 'no-referrer';
+        preload.src = rawUrl;
+      }
+    }
+  }, [isSwipeMode, loading, error, logicalPages, activePageIndex, images]);
 
   const goToChapter = useCallback(
     (chapterId: string) => {
@@ -1101,6 +1126,8 @@ export default function MangaReader() {
                           alt={imgItem?.title || `Page ${activePageIndex + 1}`}
                           width={imgItem?.width}
                           height={imgItem?.height}
+                          decoding="async"
+                          fetchPriority="high"
                           referrerPolicy="no-referrer"
                           onError={() => markPageFailed(imgIdx)}
                           style={

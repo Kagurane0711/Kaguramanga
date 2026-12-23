@@ -33,3 +33,171 @@
     max-width: 100%;
   }
 }
+
+/* Custom Toastify styling aligned with Kagura Manga light / dark / AMOLED themes */
+.Toastify__toast-container.kagura-toast-container {
+  --toastify-z-index: 60;
+  top: max(76px, calc(env(safe-area-inset-top) + 64px));
+  width: fit-content;
+  max-width: min(420px, calc(100vw - 24px));
+  padding: 0;
+  gap: 8px;
+}
+
+.Toastify__toast.kagura-toast {
+  width: fit-content;
+  min-width: 220px;
+  max-width: min(420px, calc(100vw - 24px));
+  min-height: 46px;
+  margin-bottom: 0;
+  padding: 10px 10px 12px 11px;
+  gap: 10px;
+  border-radius: 12px;
+  border: 1px solid #e4e4e7;
+  background: rgba(255, 255, 255, 0.94);
+  color: #09090b;
+  box-shadow: 0 12px 30px -10px rgba(9, 9, 11, 0.16), 0 4px 10px -4px rgba(9, 9, 11, 0.06);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.4;
+  letter-spacing: -0.005em;
+  overflow: hidden;
+  align-items: center;
+}
+
+html.dark .Toastify__toast.kagura-toast {
+  border-color: #27272a;
+  background: rgba(24, 24, 27, 0.94);
+  color: #fafafa;
+  box-shadow: 0 16px 36px -12px rgba(0, 0, 0, 0.55), 0 4px 12px -4px rgba(0, 0, 0, 0.35);
+}
+
+html.amoled .Toastify__toast.kagura-toast {
+  border-color: #27272a;
+  background: rgba(9, 9, 11, 0.96);
+  color: #ffffff;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.04), 0 14px 32px rgba(0, 0, 0, 0.85);
+}
+
+.Toastify__toast.kagura-toast .Toastify__toast-icon {
+  width: auto;
+  margin-inline-end: 0;
+  flex-shrink: 0;
+}
+
+.Toastify__toast.kagura-toast > :not(.Toastify__toast-icon):not(.kagura-toast-close):not(.Toastify__progress-bar--wrp) {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.Toastify__toast.kagura-toast .kagura-toast-close {
+  position: static;
+  margin-left: auto;
+  opacity: 1;
+}
+
+.Toastify__toast.kagura-toast .Toastify__progress-bar--wrp {
+  height: 2px;
+  border-bottom-left-radius: 12px;
+  border-bottom-right-radius: 12px;
+}
+
+.Toastify__toast.kagura-toast .Toastify__progress-bar--bg {
+  opacity: 0.14;
+}
+
+.Toastify__toast.kagura-toast .kagura-toast-progress {
+  opacity: 0.85;
+  background: #71717a;
+}
+
+html.dark .Toastify__toast.kagura-toast .kagura-toast-progress,
+html.amoled .Toastify__toast.kagura-toast .kagura-toast-progress {
+  background: #a1a1aa;
+}
+
+.Toastify__toast.kagura-toast .kagura-toast-progress--success {
+  background: #10b981;
+}
+
+html.dark .Toastify__toast.kagura-toast .kagura-toast-progress--success,
+html.amoled .Toastify__toast.kagura-toast .kagura-toast-progress--success {
+  background: #34d399;
+}
+
+.Toastify__toast.kagura-toast .kagura-toast-progress--error {
+  background: #e11d48;
+}
+
+html.dark .Toastify__toast.kagura-toast .kagura-toast-progress--error,
+html.amoled .Toastify__toast.kagura-toast .kagura-toast-progress--error {
+  background: #fb7185;
+}
+
+.Toastify__toast.kagura-toast .kagura-toast-progress--warning {
+  background: #f59e0b;
+}
+
+html.dark .Toastify__toast.kagura-toast .kagura-toast-progress--warning,
+html.amoled .Toastify__toast.kagura-toast .kagura-toast-progress--warning {
+  background: #fbbf24;
+}
+
+@media only screen and (max-width: 480px) {
+  .Toastify__toast-container.kagura-toast-container {
+    top: max(72px, calc(env(safe-area-inset-top) + 60px));
+    left: 50%;
+    transform: translateX(-50%);
+    width: calc(100vw - 24px);
+    max-width: 420px;
+    align-items: center;
+  }
+
+  .Toastify__toast.kagura-toast {
+    width: 100%;
+    min-width: 0;
+    margin-bottom: 0;
+    border-radius: 12px;
+  }
+}
+
+@keyframes kaguraToastIn {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, -10px, 0) scale(0.97);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes kaguraToastOut {
+  0% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(0, -8px, 0) scale(0.97);
+  }
+}
+
+.kagura-toast-enter {
+  animation: kaguraToastIn 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.kagura-toast-exit {
+  animation: kaguraToastOut 160ms ease-in both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .kagura-toast-enter,
+  .kagura-toast-exit {
+    animation-duration: 0.01ms;
+  }
+}
+

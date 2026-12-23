@@ -18,7 +18,7 @@ function isTopLevelWindow(): boolean {
 }
 
 export default function LoginModal({ open, onClose, onSuccess }: LoginModalProps) {
-  const { user, signInWithGoogle, signInWithGoogleRedirect } = useUsers();
+  const { user, ensureAuthLoaded, signInWithGoogle, signInWithGoogleRedirect } = useUsers();
   const [submitting, setSubmitting] = useState(false);
   const [popupBlocked, setPopupBlocked] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -32,6 +32,7 @@ export default function LoginModal({ open, onClose, onSuccess }: LoginModalProps
       setErrorMessage(null);
       return;
     }
+    void ensureAuthLoaded().catch(() => {});
     if (user && !completedInModalRef.current) {
       if (onSuccess) {
         onSuccess();
