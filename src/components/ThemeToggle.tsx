@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { Check, Eclipse, Moon, Sun } from 'lucide-react';
+import { useClickOutsideOrEscape } from '../hooks/useClickOutsideOrEscape.ts';
 import useTheme, { type ThemeMode } from '../store/theme.ts';
 
 interface ThemeOption {
@@ -43,23 +44,11 @@ export default function ThemeToggle({
   const [open, setOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
-    if (!open) return;
-    const handlePointerDown = (e: MouseEvent) => {
-      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
-        setOpen(false);
-      }
-    };
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpen(false);
-    };
-    document.addEventListener('mousedown', handlePointerDown);
-    document.addEventListener('keydown', handleKeyDown);
-    return () => {
-      document.removeEventListener('mousedown', handlePointerDown);
-      document.removeEventListener('keydown', handleKeyDown);
-    };
-  }, [open]);
+  useClickOutsideOrEscape({
+    containerRef,
+    active: open,
+    onClose: () => setOpen(false),
+  });
 
   if (variant === 'segmented') {
     return (

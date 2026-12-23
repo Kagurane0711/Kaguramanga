@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { useClickOutsideOrEscape } from '../hooks/useClickOutsideOrEscape.ts';
 
 interface PageJumpControlProps {
   page: number;
@@ -19,32 +20,19 @@ export default function PageJumpControl({ page, totalPages, onJump }: PageJumpCo
     setDraft(String(displayPage));
   }, [displayPage, safeTotalPages]);
 
+  useClickOutsideOrEscape({
+    containerRef,
+    active: open,
+    onClose: () => setOpen(false),
+  });
+
   useEffect(() => {
     if (!open) return;
     const id = window.requestAnimationFrame(() => {
       inputRef.current?.focus();
       inputRef.current?.select();
     });
-
-    const handlePointerDown = (e: MouseEvent) => {
-      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
-        setOpen(false);
-      }
-    };
-
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        setOpen(false);
-      }
-    };
-
-    document.addEventListener('mousedown', handlePointerDown);
-    document.addEventListener('keydown', handleKeyDown);
-    return () => {
-      window.cancelAnimationFrame(id);
-      document.removeEventListener('mousedown', handlePointerDown);
-      document.removeEventListener('keydown', handleKeyDown);
-    };
+    return () => window.cancelAnimationFrame(id);
   }, [open]);
 
   const commitJump = (rawTarget: number) => {

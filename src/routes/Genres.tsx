@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { ChevronLeft, ChevronRight, Search } from 'lucide-react';
+import { Search } from 'lucide-react';
 import Navbar from '../components/Navbar.tsx';
 import Footer from '../components/Footer.tsx';
 import MangaCard from '../components/MangaCard.tsx';
-import PageJumpControl from '../components/PageJumpControl.tsx';
+import Pagination from '../components/Pagination.tsx';
 import CatalogSkeletonGrid from '../components/CatalogSkeletonGrid.tsx';
 import { mangaApi } from '../services/api.ts';
 import useCatalogBrand from '../store/catalogMode.ts';
@@ -308,35 +308,7 @@ export default function Genres() {
                 ))}
               </div>
 
-              {totalPages > 1 && (
-                <div className="flex items-center justify-center gap-4 pt-4">
-                  <button
-                    type="button"
-                    disabled={page <= 1}
-                    onClick={() => goToPage(page - 1)}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold bg-white dark:bg-[#18181b] amoled:bg-black border border-zinc-300 dark:border-zinc-700 amoled:border-zinc-800 rounded-lg text-zinc-800 dark:text-zinc-200 hover:border-zinc-950 dark:hover:border-zinc-400 disabled:opacity-40 disabled:pointer-events-none transition-colors cursor-pointer"
-                  >
-                    <ChevronLeft className="w-4 h-4" />
-                    <span>Previous</span>
-                  </button>
-
-                  <PageJumpControl
-                    page={page}
-                    totalPages={totalPages}
-                    onJump={goToPage}
-                  />
-
-                  <button
-                    type="button"
-                    disabled={page >= totalPages}
-                    onClick={() => goToPage(page + 1)}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold bg-white dark:bg-[#18181b] amoled:bg-black border border-zinc-300 dark:border-zinc-700 amoled:border-zinc-800 rounded-lg text-zinc-800 dark:text-zinc-200 hover:border-zinc-950 dark:hover:border-zinc-400 disabled:opacity-40 disabled:pointer-events-none transition-colors cursor-pointer"
-                  >
-                    <span>Next</span>
-                    <ChevronRight className="w-4 h-4" />
-                  </button>
-                </div>
-              )}
+              <Pagination page={page} totalPages={totalPages} onPageChange={goToPage} />
             </>
           )}
         </section>

@@ -5,6 +5,7 @@ import useUsers from '../store/users.ts';
 import useCatalogBrand, { type CatalogBrand } from '../store/catalogMode.ts';
 import useLoginModal from '../store/loginModal.ts';
 import ThemeToggle from './ThemeToggle.tsx';
+import { useClickOutsideOrEscape } from '../hooks/useClickOutsideOrEscape.ts';
 
 const BRAND_OPTIONS: Array<{
   id: CatalogBrand;
@@ -47,28 +48,11 @@ export default function Navbar() {
   }, [location.pathname, brand, setBrand]);
 
   // Close brand dropdown on outside click or Escape key
-  useEffect(() => {
-    if (!brandMenuOpen) return;
-    const handleClickOutside = (event: MouseEvent) => {
-      if (
-        brandDropdownRef.current &&
-        !brandDropdownRef.current.contains(event.target as Node)
-      ) {
-        setBrandMenuOpen(false);
-      }
-    };
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        setBrandMenuOpen(false);
-      }
-    };
-    document.addEventListener('mousedown', handleClickOutside);
-    document.addEventListener('keydown', handleKeyDown);
-    return () => {
-      document.removeEventListener('mousedown', handleClickOutside);
-      document.removeEventListener('keydown', handleKeyDown);
-    };
-  }, [brandMenuOpen]);
+  useClickOutsideOrEscape({
+    containerRef: brandDropdownRef,
+    active: brandMenuOpen,
+    onClose: () => setBrandMenuOpen(false),
+  });
 
   const handleSelectBrand = (nextBrand: CatalogBrand, targetPath: string) => {
     setBrand(nextBrand);

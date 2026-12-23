@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ExternalLink, ShieldCheck, X } from 'lucide-react';
 import { toast } from 'react-toastify';
+import { useClickOutsideOrEscape } from '../hooks/useClickOutsideOrEscape.ts';
 import useUsers from '../store/users.ts';
 
 interface LoginModalProps {
@@ -42,24 +43,20 @@ export default function LoginModal({ open, onClose, onSuccess }: LoginModalProps
     }
   }, [open, user, onClose, onSuccess]);
 
-  // Lock background scrolling and allow Escape to close
+  useClickOutsideOrEscape({
+    active: open && !submitting,
+    onClose,
+  });
+
+  // Lock background scrolling while modal is open
   useEffect(() => {
     if (!open) return;
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
-
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !submitting) {
-        onClose();
-      }
-    };
-
-    document.addEventListener('keydown', handleKeyDown);
     return () => {
       document.body.style.overflow = prevOverflow;
-      document.removeEventListener('keydown', handleKeyDown);
     };
-  }, [open, submitting, onClose]);
+  }, [open]);
 
   if (!open) return null;
 

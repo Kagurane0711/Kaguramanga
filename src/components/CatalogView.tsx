@@ -1,11 +1,10 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { ChevronLeft, ChevronRight } from 'lucide-react';
 import Navbar from './Navbar.tsx';
 import Footer from './Footer.tsx';
 import MangaCard from './MangaCard.tsx';
 import SearchBar from './SearchBar.tsx';
-import PageJumpControl from './PageJumpControl.tsx';
+import Pagination from './Pagination.tsx';
 import CatalogSkeletonGrid from './CatalogSkeletonGrid.tsx';
 import { mangaApi } from '../services/api.ts';
 import type { MangaListItem, MangaListMetaData } from '../types/manga.ts';
@@ -309,43 +308,15 @@ export default function CatalogView({ origin }: CatalogViewProps) {
                 ))}
               </div>
 
-              {/* Pagination */}
-              <div className="flex items-center justify-center gap-4 pt-4">
-                <button
-                  type="button"
-                  disabled={page <= 1}
-                  onClick={() => {
-                    updateFilter({ page: page - 1 });
-                    window.scrollTo({ top: 0, behavior: 'smooth' });
-                  }}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold bg-white dark:bg-[#18181b] amoled:bg-black border border-zinc-300 dark:border-zinc-700 amoled:border-zinc-800 rounded-lg text-zinc-800 dark:text-zinc-200 hover:border-zinc-950 dark:hover:border-zinc-400 disabled:opacity-40 disabled:pointer-events-none transition-colors cursor-pointer"
-                >
-                  <ChevronLeft className="w-4 h-4" />
-                  <span>Previous</span>
-                </button>
-
-                <PageJumpControl
-                  page={page}
-                  totalPages={totalPages}
-                  onJump={(targetPage) => {
-                    updateFilter({ page: targetPage });
-                    window.scrollTo({ top: 0, behavior: 'smooth' });
-                  }}
-                />
-
-                <button
-                  type="button"
-                  disabled={page >= totalPages}
-                  onClick={() => {
-                    updateFilter({ page: page + 1 });
-                    window.scrollTo({ top: 0, behavior: 'smooth' });
-                  }}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold bg-white dark:bg-[#18181b] amoled:bg-black border border-zinc-300 dark:border-zinc-700 amoled:border-zinc-800 rounded-lg text-zinc-800 dark:text-zinc-200 hover:border-zinc-950 dark:hover:border-zinc-400 disabled:opacity-40 disabled:pointer-events-none transition-colors cursor-pointer"
-                >
-                  <span>Next</span>
-                  <ChevronRight className="w-4 h-4" />
-                </button>
-              </div>
+              <Pagination
+                page={page}
+                totalPages={totalPages}
+                hideWhenSinglePage={false}
+                onPageChange={(targetPage) => {
+                  updateFilter({ page: targetPage });
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                }}
+              />
             </>
           )}
         </section>

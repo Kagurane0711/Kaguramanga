@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { AlertTriangle, Loader2, ShieldAlert, Trash2, X } from 'lucide-react';
+import { useClickOutsideOrEscape } from '../hooks/useClickOutsideOrEscape.ts';
 
 interface DeleteAccountModalProps {
   open: boolean;
@@ -70,16 +71,10 @@ export default function DeleteAccountModal({
     return () => window.cancelAnimationFrame(id);
   }, [open, step]);
 
-  useEffect(() => {
-    if (!open) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !deleting) {
-        onClose();
-      }
-    };
-    document.addEventListener('keydown', handleKeyDown);
-    return () => document.removeEventListener('keydown', handleKeyDown);
-  }, [open, deleting, onClose]);
+  useClickOutsideOrEscape({
+    active: open && !deleting,
+    onClose,
+  });
 
   if (!open) return null;
 
