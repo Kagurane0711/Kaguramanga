@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useRef, type Dispatch, type SetStateAction } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  type Dispatch,
+  type RefObject,
+  type SetStateAction,
+} from 'react';
 import type { ReadingMode } from '../../store/readerPrefs.ts';
 
 interface UseStripPageTrackerOptions {
@@ -8,6 +15,7 @@ interface UseStripPageTrackerOptions {
   logicalPageCount: number;
   failedPages: Record<number, number>;
   setPageIndex: Dispatch<SetStateAction<number>>;
+  suppressMeasureRef?: RefObject<number | null>;
 }
 
 export function useStripPageTracker({
@@ -17,12 +25,14 @@ export function useStripPageTracker({
   logicalPageCount,
   failedPages,
   setPageIndex,
+  suppressMeasureRef,
 }: UseStripPageTrackerOptions) {
   const stripContainerRef = useRef<HTMLDivElement | null>(null);
   const measureRafRef = useRef<number | null>(null);
 
   const measureCurrentStripPage = useCallback(() => {
     if (mode !== 'strip' || logicalPageCount === 0) return;
+    if (suppressMeasureRef && suppressMeasureRef.current !== null) return;
     const container = stripContainerRef.current;
     if (!container) return;
 

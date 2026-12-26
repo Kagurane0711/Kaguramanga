@@ -4,6 +4,7 @@ import { toast } from 'react-toastify';
 import { ArrowUpDown, Bookmark, BookOpen, CheckCircle2, ChevronLeft, Circle, RefreshCw } from 'lucide-react';
 import Navbar from '../components/Navbar.tsx';
 import Footer from '../components/Footer.tsx';
+import { useDocumentTitle } from '../hooks/useDocumentTitle.ts';
 import { mangaApi } from '../services/api.ts';
 import useReaderPrefs, { SHELF_LABELS, type ReadingShelf } from '../store/readerPrefs.ts';
 import useUsers from '../store/users.ts';
@@ -12,6 +13,7 @@ import type { MangaDetailResponse } from '../types/manga.ts';
 export default function MangaDetail() {
   const { id } = useParams();
   const [manga, setManga] = useState<MangaDetailResponse | null>(null);
+  useDocumentTitle(manga?.name);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -122,7 +124,11 @@ export default function MangaDetail() {
         image: manga.imageUrl,
         latest_chapter: manga.chapterList[0]?.name || '',
       });
-      toast.success(saved ? 'Saved to your library.' : 'Removed from your library.');
+      if (saved) {
+        toast.success('Saved to your library.');
+      } else {
+        toast.info('Removed from your library.');
+      }
     } catch {
       toast.error('Could not update library bookmark.');
     }
@@ -187,10 +193,13 @@ export default function MangaDetail() {
 
                   {lastRead ? (
                     <Link
-                      to={`/read/${encodeURIComponent(manga.id)}/${encodeURIComponent(lastRead.chapter_id)}`}
+                      to={`/read/${encodeURIComponent(manga.id)}/${encodeURIComponent(lastRead.chapter_id)}${
+                        lastRead.page_index > 0 ? `?page=${lastRead.page_index + 1}` : ''
+                      }`}
                       className="block w-full text-center py-2.5 px-4 text-sm font-semibold text-white bg-rose-600 hover:bg-rose-700 rounded-lg transition-colors"
                     >
                       Continue: {lastRead.chapter_name.split(':')[0]}
+                      {lastRead.page_index > 0 ? ` · p.${lastRead.page_index + 1}` : ''}
                     </Link>
                   ) : firstChapter ? (
                     <Link

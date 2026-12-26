@@ -1,8 +1,10 @@
 import { Link } from 'react-router-dom';
 import Navbar from '../components/Navbar.tsx';
 import Footer from '../components/Footer.tsx';
+import { useDocumentTitle } from '../hooks/useDocumentTitle.ts';
 
 export default function NotFound() {
+  useDocumentTitle('Page Not Found');
   return (
     <div className="min-h-screen flex flex-col bg-[#faf9f7] text-zinc-900 dark:bg-[#111114] dark:text-zinc-100 amoled:bg-black amoled:text-zinc-50 transition-colors">
       <Navbar />

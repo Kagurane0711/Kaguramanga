@@ -1,4 +1,4 @@
-import { useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   Columns2,
   Maximize,
@@ -29,6 +29,9 @@ interface ReaderSettingsPopoverProps {
   zoom: number;
   onZoomChange: (nextZoom: number) => void;
   onResetZoom: () => void;
+  currentPage: number;
+  totalPages: number;
+  onJumpToPage: (pageNumber: number) => void;
   isFullscreen: boolean;
   onToggleFullscreen: () => void;
   autoScrollEnabled: boolean;
@@ -50,6 +53,9 @@ export default function ReaderSettingsPopover({
   zoom,
   onZoomChange,
   onResetZoom,
+  currentPage,
+  totalPages,
+  onJumpToPage,
   isFullscreen,
   onToggleFullscreen,
   autoScrollEnabled,
@@ -59,6 +65,18 @@ export default function ReaderSettingsPopover({
 }: ReaderSettingsPopoverProps) {
   const settingsRef = useRef<HTMLDivElement | null>(null);
   const isSwipeMode = mode === 'swipe_ltr' || mode === 'swipe_rtl';
+  const [draftPage, setDraftPage] = useState(String(currentPage));
+
+  useEffect(() => {
+    setDraftPage(String(currentPage));
+  }, [currentPage, totalPages]);
+
+  const commitPageJump = (raw: number) => {
+    if (!Number.isFinite(raw) || totalPages <= 0) return;
+    const clamped = Math.max(1, Math.min(totalPages, Math.floor(raw)));
+    setDraftPage(String(clamped));
+    onJumpToPage(clamped);
+  };
 
   useClickOutsideOrEscape({
     containerRef: settingsRef,
@@ -313,6 +331,60 @@ export default function ReaderSettingsPopover({
               </div>
             )}
           </div>
+
+          {totalPages > 1 && (
+            <div className="pt-2 border-t border-zinc-100 dark:border-zinc-800 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <label
+                  htmlFor="reader-page-jump"
+                  className="text-[11px] font-semibold text-zinc-600 dark:text-zinc-300"
+                >
+                  Jump to Page
+                </label>
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    commitPageJump(Number(draftPage));
+                    onClose();
+                  }}
+                  className="inline-flex items-center gap-1"
+                >
+                  <input
+                    id="reader-page-jump"
+                    type="number"
+                    min={1}
+                    max={totalPages}
+                    value={draftPage}
+                    onChange={(e) => setDraftPage(e.target.value)}
+                    aria-label="Page number"
+                    className="w-14 px-2 py-1 text-[11px] font-mono-nums text-center bg-zinc-50 dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100 border border-zinc-200 dark:border-zinc-800 rounded-md focus:outline-none focus:border-rose-500"
+                  />
+                  <span className="text-[10px] font-mono-nums text-zinc-400">/ {totalPages}</span>
+                  <button
+                    type="submit"
+                    className="px-2 py-1 text-[10px] font-semibold bg-zinc-950 text-white hover:bg-rose-600 dark:bg-zinc-100 dark:text-zinc-950 dark:hover:bg-rose-600 dark:hover:text-white rounded-md transition-colors cursor-pointer"
+                  >
+                    Go
+                  </button>
+                </form>
+              </div>
+              <input
+                type="range"
+                min={1}
+                max={totalPages}
+                value={currentPage}
+                onChange={(e) => commitPageJump(Number(e.target.value))}
+                aria-label="Page slider"
+                className="w-full accent-rose-600 cursor-pointer h-1.5"
+              />
+            </div>
+          )}
+
+          <p className="hidden sm:block pt-1 text-[10px] text-zinc-400 dark:text-zinc-500 leading-relaxed">
+            Shortcuts: <span className="font-mono-nums">N</span>/<span className="font-mono-nums">P</span> chapter ·{' '}
+            <span className="font-mono-nums">Space</span> auto-scroll ·{' '}
+            <span className="font-mono-nums">F</span> fullscreen
+          </p>
         </div>
       )}
     </div>

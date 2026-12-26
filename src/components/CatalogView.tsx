@@ -6,6 +6,7 @@ import MangaCard from './MangaCard.tsx';
 import SearchBar from './SearchBar.tsx';
 import Pagination from './Pagination.tsx';
 import CatalogSkeletonGrid from './CatalogSkeletonGrid.tsx';
+import { useDocumentTitle } from '../hooks/useDocumentTitle.ts';
 import { mangaApi } from '../services/api.ts';
 import type { MangaListItem, MangaListMetaData } from '../types/manga.ts';
 
@@ -53,6 +54,7 @@ const DEFAULT_STATES = [
 
 export default function CatalogView({ origin }: CatalogViewProps) {
   const copy = ORIGIN_COPY[origin];
+  useDocumentTitle(origin === 'manhwa' ? 'Manhwa & Webtoons' : null);
   const [searchParams, setSearchParams] = useSearchParams();
   const page = Math.max(1, Number(searchParams.get('page')) || 1);
   const type = searchParams.get('type') || 'latest';

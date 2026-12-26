@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { BookOpen, Minimize, Pause, Play } from 'lucide-react';
 import ReaderEndNav from '../components/reader/ReaderEndNav.tsx';
 import { AUTO_SCROLL_SPEEDS } from '../components/reader/ReaderSettingsPopover.tsx';
@@ -8,6 +8,7 @@ import { useAutoScroll } from '../components/reader/useAutoScroll.ts';
 import { useFullscreen } from '../components/reader/useFullscreen.ts';
 import { useNextChapterGesture } from '../components/reader/useNextChapterGesture.ts';
 import { useStripPageTracker } from '../components/reader/useStripPageTracker.ts';
+import { useDocumentTitle } from '../hooks/useDocumentTitle.ts';
 import { mangaApi } from '../services/api.ts';
 import useReaderPrefs, {
   type AutoScrollSpeed,
@@ -18,6 +19,7 @@ import type { ChapterDetailResponse } from '../types/manga.ts';
 
 export default function MangaReader() {
   const { id, ch } = useParams();
+  const [searchParams] = useSearchParams();
   const navigate = useNavigate();
   const { recordProgress } = useUsers();
   const {
@@ -45,7 +47,19 @@ export default function MangaReader() {
   const [failedPages, setFailedPages] = useState<Record<number, number>>({});
   const [settingsOpen, setSettingsOpen] = useState(false);
   const preloadedUrlsRef = useRef<Set<string>>(new Set());
+  const pendingResumePageRef = useRef<number | null>(null);
+  const lastSavedProgressKeyRef = useRef('');
+  const nextChapterImgPreloadRef = useRef('');
   const isSwipeMode = mode === 'swipe_ltr' || mode === 'swipe_rtl';
+  const pageParam = searchParams.get('page');
+
+  useDocumentTitle(
+    chapterData?.title
+      ? chapterData.currentChapter
+        ? `${chapterData.title} · ${chapterData.currentChapter}`
+        : chapterData.title
+      : 'Reader'
+  );
 
   const { isFullscreen, toggleFullscreen, exitFullscreen } = useFullscreen({
     settingsOpen,
@@ -95,6 +109,7 @@ export default function MangaReader() {
     logicalPageCount: logicalPages.length,
     failedPages,
     setPageIndex,
+    suppressMeasureRef: pendingResumePageRef,
   });
 
   const chapterOrder = useMemo(() => {
@@ -125,10 +140,12 @@ export default function MangaReader() {
   const changePage = useCallback(
     (delta: number) => {
       if (logicalPages.length === 0) return;
+      pendingResumePageRef.current = null;
       setPageIndex((prev) => {
         const clampedPrev = Math.min(logicalPages.length - 1, Math.max(0, prev));
         const next = Math.min(logicalPages.length - 1, Math.max(0, clampedPrev + delta));
         if (id && ch && chapterData && next !== clampedPrev) {
+          lastSavedProgressKeyRef.current = `${id}:${ch}:${next}`;
           void recordProgress({
             manga_id: id,
             manga_title: chapterData.title,
@@ -143,6 +160,39 @@ export default function MangaReader() {
       });
     },
     [logicalPages.length, id, ch, chapterData, mangaImage, recordProgress]
+  );
+
+  const jumpToPage = useCallback(
+    (pageNumber: number) => {
+      const count = logicalPages.length || totalPages;
+      if (count <= 0) return;
+      const targetIdx = Math.max(0, Math.min(count - 1, Math.floor(pageNumber) - 1));
+      pendingResumePageRef.current = null;
+      setPageIndex(targetIdx);
+      if (mode === 'strip') {
+        const node = stripContainerRef.current?.querySelector<HTMLElement>(
+          `[data-logical-page="${targetIdx}"]`
+        );
+        if (node) {
+          const top = Math.max(0, node.getBoundingClientRect().top + window.scrollY - (isFullscreen ? 0 : 60));
+          window.scrollTo({ top, behavior: 'smooth' });
+        }
+      } else {
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      }
+      if (id && ch && chapterData) {
+        lastSavedProgressKeyRef.current = `${id}:${ch}:${targetIdx}`;
+        void recordProgress({
+          manga_id: id,
+          manga_title: chapterData.title,
+          manga_image: mangaImage,
+          chapter_id: ch,
+          chapter_name: chapterData.currentChapter,
+          page_index: targetIdx,
+        });
+      }
+    },
+    [logicalPages.length, totalPages, mode, stripContainerRef, isFullscreen, id, ch, chapterData, mangaImage, recordProgress]
   );
 
   const {
@@ -176,23 +226,47 @@ export default function MangaReader() {
     stopAutoScroll();
     resetGestureState();
     preloadedUrlsRef.current.clear();
+    nextChapterImgPreloadRef.current = '';
+
+    const parsedParam = pageParam !== null ? Number(pageParam) : NaN;
+    const savedHistory = useUsers
+      .getState()
+      .history.find((h) => h.manga_id === id && h.chapter_id === ch);
+    const requestedIdx =
+      Number.isInteger(parsedParam) && parsedParam >= 1
+        ? parsedParam - 1
+        : savedHistory && savedHistory.page_index > 0
+          ? savedHistory.page_index
+          : 0;
 
     mangaApi
       .getChapter(id, ch)
       .then((chapRes) => {
         if (!active) return;
+        const pageSet = new Set<number>();
+        (chapRes.data.images || []).forEach((img, idx) => {
+          pageSet.add(typeof img.page === 'number' && img.page > 0 ? img.page : idx + 1);
+        });
+        const maxIdx = Math.max(0, pageSet.size - 1);
+        const initialIdx = Math.max(0, Math.min(requestedIdx, maxIdx));
+
         setChapterData(chapRes.data);
         const cover = chapRes.data.mangaImage || '';
         setMangaImage(cover);
-        window.scrollTo({ top: 0 });
+        setPageIndex(initialIdx);
+        pendingResumePageRef.current = initialIdx > 0 ? initialIdx : null;
+        if (initialIdx === 0) {
+          window.scrollTo({ top: 0 });
+        }
         markChapterRead(id, ch);
+        lastSavedProgressKeyRef.current = `${id}:${ch}:${initialIdx}`;
         void recordProgress({
           manga_id: id,
           manga_title: chapRes.data.title,
           manga_image: cover,
           chapter_id: ch,
           chapter_name: chapRes.data.currentChapter,
-          page_index: 0,
+          page_index: initialIdx,
         });
       })
       .catch((err) => {
@@ -205,13 +279,113 @@ export default function MangaReader() {
     return () => {
       active = false;
     };
-  }, [id, ch, recordProgress, markChapterRead, stopAutoScroll, resetGestureState]);
+  }, [id, ch, pageParam, recordProgress, markChapterRead, stopAutoScroll, resetGestureState]);
 
-  // Background-prefetch the next chapter so clicking "Next Chapter" is instant
+  // Restore scroll position to resumed logical page in Scroll mode
+  useEffect(() => {
+    if (loading || error || mode !== 'strip' || logicalPages.length === 0) return;
+    const targetIdx = pendingResumePageRef.current;
+    if (targetIdx === null || targetIdx <= 0) return;
+
+    const alignToTarget = () => {
+      const node = stripContainerRef.current?.querySelector<HTMLElement>(
+        `[data-logical-page="${targetIdx}"]`
+      );
+      if (!node) return;
+      const top = Math.max(
+        0,
+        node.getBoundingClientRect().top + window.scrollY - (isFullscreen ? 0 : 60)
+      );
+      window.scrollTo({ top, behavior: 'instant' as ScrollBehavior });
+      setPageIndex(targetIdx);
+    };
+
+    const finishResume = () => {
+      pendingResumePageRef.current = null;
+      window.removeEventListener('wheel', finishResume);
+      window.removeEventListener('touchstart', finishResume);
+    };
+
+    window.addEventListener('wheel', finishResume, { passive: true, once: true });
+    window.addEventListener('touchstart', finishResume, { passive: true, once: true });
+
+    const rafId = window.requestAnimationFrame(() => {
+      alignToTarget();
+    });
+    const settleTimer = window.setTimeout(() => {
+      if (pendingResumePageRef.current === targetIdx) {
+        alignToTarget();
+        finishResume();
+      }
+    }, 350);
+
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      window.clearTimeout(settleTimer);
+      window.removeEventListener('wheel', finishResume);
+      window.removeEventListener('touchstart', finishResume);
+    };
+  }, [loading, error, mode, logicalPages.length, stripContainerRef, isFullscreen]);
+
+  // Debounced reading progress persistence in Scroll mode
+  useEffect(() => {
+    if (
+      loading ||
+      error ||
+      mode !== 'strip' ||
+      !id ||
+      !ch ||
+      !chapterData ||
+      pendingResumePageRef.current !== null
+    ) {
+      return;
+    }
+    const progressKey = `${id}:${ch}:${activePageIndex}`;
+    if (lastSavedProgressKeyRef.current === progressKey) return;
+
+    const timer = window.setTimeout(() => {
+      lastSavedProgressKeyRef.current = progressKey;
+      void recordProgress({
+        manga_id: id,
+        manga_title: chapterData.title,
+        manga_image: mangaImage,
+        chapter_id: ch,
+        chapter_name: chapterData.currentChapter,
+        page_index: activePageIndex,
+      });
+    }, 900);
+    return () => window.clearTimeout(timer);
+  }, [loading, error, mode, id, ch, chapterData, mangaImage, activePageIndex, recordProgress]);
+
+  // Background-prefetch the next chapter metadata so switching chapters is instant
   useEffect(() => {
     if (!id || !nextChapter?.id || loading) return;
     mangaApi.prefetchChapter(id, nextChapter.id);
   }, [id, nextChapter?.id, loading]);
+
+  // Preload the first 2 images of the next chapter when approaching the end
+  useEffect(() => {
+    if (!id || !nextChapter?.id || loading || error || logicalPages.length === 0) return;
+    if (activePageIndex < Math.max(0, logicalPages.length - 3)) return;
+    const key = `${id}:${nextChapter.id}`;
+    if (nextChapterImgPreloadRef.current === key) return;
+    nextChapterImgPreloadRef.current = key;
+
+    void mangaApi
+      .getChapter(id, nextChapter.id)
+      .then(({ data }) => {
+        for (const item of (data.images || []).slice(0, 2)) {
+          if (!item?.image) continue;
+          const img = new Image();
+          img.decoding = 'async';
+          img.referrerPolicy = 'no-referrer';
+          img.src = item.image;
+        }
+      })
+      .catch(() => {
+        // Ignore background preload errors
+      });
+  }, [id, nextChapter?.id, loading, error, logicalPages.length, activePageIndex]);
 
   // Preload adjacent logical pages (next 2, previous 1) in Swipe mode for instant turns
   useEffect(() => {
@@ -236,16 +410,58 @@ export default function MangaReader() {
     }
   }, [isSwipeMode, loading, error, logicalPages, activePageIndex, images]);
 
+  // Reader keyboard shortcuts: arrows (Swipe), N/P or [/] (chapters), Space (auto-scroll)
   useEffect(() => {
-    if (!isSwipeMode) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return;
-      if (e.key === 'ArrowRight') changePage(mode === 'swipe_rtl' ? -1 : 1);
-      if (e.key === 'ArrowLeft') changePage(mode === 'swipe_rtl' ? 1 : -1);
+      const target = e.target;
+      if (
+        target instanceof HTMLInputElement ||
+        target instanceof HTMLSelectElement ||
+        target instanceof HTMLTextAreaElement ||
+        (target instanceof HTMLElement && target.isContentEditable)
+      ) {
+        return;
+      }
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+
+      if (isSwipeMode) {
+        if (e.key === 'ArrowRight') {
+          changePage(mode === 'swipe_rtl' ? -1 : 1);
+          return;
+        }
+        if (e.key === 'ArrowLeft') {
+          changePage(mode === 'swipe_rtl' ? 1 : -1);
+          return;
+        }
+      }
+
+      if ((e.key === 'n' || e.key === 'N' || e.key === ']') && nextChapter) {
+        goToChapter(nextChapter.id);
+        return;
+      }
+      if ((e.key === 'p' || e.key === 'P' || e.key === '[') && prevChapter) {
+        goToChapter(prevChapter.id);
+        return;
+      }
+      if (e.key === ' ' && mode === 'strip' && autoScrollEnabled && !loading && !error) {
+        e.preventDefault();
+        toggleAutoScroll();
+      }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [isSwipeMode, mode, changePage]);
+  }, [
+    isSwipeMode,
+    mode,
+    changePage,
+    nextChapter,
+    prevChapter,
+    goToChapter,
+    autoScrollEnabled,
+    loading,
+    error,
+    toggleAutoScroll,
+  ]);
 
   const handleModeChange = useCallback(
     (nextMode: ReadingMode) => {
@@ -313,6 +529,9 @@ export default function MangaReader() {
           zoom={zoom}
           onZoomChange={setZoom}
           onResetZoom={resetZoom}
+          currentPage={activePageIndex + 1}
+          totalPages={totalPages}
+          onJumpToPage={jumpToPage}
           isFullscreen={isFullscreen}
           onToggleFullscreen={handleToggleFullscreen}
           autoScrollEnabled={autoScrollEnabled}
@@ -410,7 +629,13 @@ export default function MangaReader() {
                         ? { aspectRatio: `${img.width} / ${img.height}` }
                         : undefined
                     }
-                    loading={idx < 4 ? 'eager' : 'lazy'}
+                    loading={
+                      idx < 4 ||
+                      (pendingResumePageRef.current !== null &&
+                        Math.abs(logicalIdx - pendingResumePageRef.current) <= 1)
+                        ? 'eager'
+                        : 'lazy'
+                    }
                     decoding="async"
                     fetchPriority={idx === 0 ? 'high' : undefined}
                     referrerPolicy="no-referrer"

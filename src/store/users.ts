@@ -132,6 +132,10 @@ interface UsersState {
     chapter_name: string;
     page_index: number;
   }) => Promise<void>;
+  importGuestLibrary: (payload: {
+    bookmarks?: unknown[];
+    history?: unknown[];
+  }) => { bookmarksAdded: number; historyAdded: number; skippedRemote: boolean };
   signOut: () => Promise<void>;
   deleteAccount: () => Promise<void>;
 }
@@ -284,6 +288,82 @@ const useUsers = create<UsersState>((set, get) => {
       }
 
       return sync.recordProgressRemote(fbUser, entry);
+    },
+
+    importGuestLibrary: (payload) => {
+      const sync = firebaseSyncModule;
+      const fbUser = sync?.getVerifiedFirebaseUser() || null;
+      if (fbUser && sync) {
+        return { bookmarksAdded: 0, historyAdded: 0, skippedRemote: true };
+      }
+
+      const str = (v: unknown) => (typeof v === 'string' ? v : '');
+      const currentBookmarks = readLocalJson<MangaBookmark[]>(GUEST_BOOKMARKS_KEY, []);
+      const existingBmIds = new Set(currentBookmarks.map((b) => b.manga_id));
+      const addedBookmarks: MangaBookmark[] = [];
+      if (Array.isArray(payload.bookmarks)) {
+        for (const raw of payload.bookmarks.slice(0, 500)) {
+          if (!raw || typeof raw !== 'object') continue;
+          const obj = raw as Record<string, unknown>;
+          const mangaId = sanitizeBlueprintText(str(obj.manga_id), 180, '');
+          if (!mangaId || existingBmIds.has(mangaId)) continue;
+          existingBmIds.add(mangaId);
+          addedBookmarks.push({
+            manga_id: mangaId,
+            title: sanitizeBlueprintText(str(obj.title), 240, 'Untitled'),
+            image: sanitizeBlueprintImage(str(obj.image), 1024),
+            latest_chapter: sanitizeBlueprintText(str(obj.latest_chapter), 120, ''),
+            created_at:
+              typeof obj.created_at === 'string' && obj.created_at.length <= 64
+                ? obj.created_at
+                : new Date().toISOString(),
+          });
+        }
+      }
+
+      const currentHistory = readLocalJson<ReadingHistoryItem[]>(GUEST_HISTORY_KEY, []);
+      const existingHistIds = new Set(currentHistory.map((h) => h.manga_id));
+      const addedHistory: ReadingHistoryItem[] = [];
+      if (Array.isArray(payload.history)) {
+        for (const raw of payload.history.slice(0, 50)) {
+          if (!raw || typeof raw !== 'object') continue;
+          const obj = raw as Record<string, unknown>;
+          const mangaId = sanitizeBlueprintText(str(obj.manga_id), 180, '');
+          if (!mangaId || existingHistIds.has(mangaId)) continue;
+          existingHistIds.add(mangaId);
+          const rawPage = Number(obj.page_index);
+          addedHistory.push({
+            manga_id: mangaId,
+            manga_title: sanitizeBlueprintText(str(obj.manga_title), 240, 'Untitled'),
+            manga_image: sanitizeBlueprintImage(str(obj.manga_image), 1024),
+            chapter_id: sanitizeBlueprintText(str(obj.chapter_id), 180, 'chapter'),
+            chapter_name: sanitizeBlueprintText(str(obj.chapter_name), 160, 'Chapter'),
+            page_index: Number.isFinite(rawPage)
+              ? Math.max(0, Math.min(10000, Math.floor(rawPage)))
+              : 0,
+            updated_at:
+              typeof obj.updated_at === 'string' && obj.updated_at.length <= 64
+                ? obj.updated_at
+                : new Date().toISOString(),
+          });
+        }
+      }
+
+      if (addedBookmarks.length > 0) {
+        const nextBookmarks = [...currentBookmarks, ...addedBookmarks];
+        writeLocalJson(GUEST_BOOKMARKS_KEY, nextBookmarks);
+        set({ bookmarks: nextBookmarks });
+      }
+      if (addedHistory.length > 0) {
+        const nextHistory = [...currentHistory, ...addedHistory].slice(0, 30);
+        writeLocalJson(GUEST_HISTORY_KEY, nextHistory);
+        set({ history: nextHistory });
+      }
+      return {
+        bookmarksAdded: addedBookmarks.length,
+        historyAdded: addedHistory.length,
+        skippedRemote: false,
+      };
     },
 
     signOut: async () => {

@@ -24,6 +24,9 @@ interface ReaderTopBarProps {
   zoom: number;
   onZoomChange: (nextZoom: number) => void;
   onResetZoom: () => void;
+  currentPage: number;
+  totalPages: number;
+  onJumpToPage: (pageNumber: number) => void;
   isFullscreen: boolean;
   onToggleFullscreen: () => void;
   autoScrollEnabled: boolean;
@@ -51,6 +54,9 @@ export default function ReaderTopBar({
   zoom,
   onZoomChange,
   onResetZoom,
+  currentPage,
+  totalPages,
+  onJumpToPage,
   isFullscreen,
   onToggleFullscreen,
   autoScrollEnabled,
@@ -119,6 +125,9 @@ export default function ReaderTopBar({
             zoom={zoom}
             onZoomChange={onZoomChange}
             onResetZoom={onResetZoom}
+            currentPage={currentPage}
+            totalPages={totalPages}
+            onJumpToPage={onJumpToPage}
             isFullscreen={isFullscreen}
             onToggleFullscreen={onToggleFullscreen}
             autoScrollEnabled={autoScrollEnabled}

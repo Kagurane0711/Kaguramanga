@@ -6,6 +6,7 @@ import Footer from '../components/Footer.tsx';
 import MangaCard from '../components/MangaCard.tsx';
 import Pagination from '../components/Pagination.tsx';
 import CatalogSkeletonGrid from '../components/CatalogSkeletonGrid.tsx';
+import { useDocumentTitle } from '../hooks/useDocumentTitle.ts';
 import { mangaApi } from '../services/api.ts';
 import useCatalogBrand from '../store/catalogMode.ts';
 import type { MangaListItem, MetaOption } from '../types/manga.ts';
@@ -27,6 +28,7 @@ export default function Genres() {
   const { brand } = useCatalogBrand();
 
   const page = Math.max(1, Number(searchParams.get('page')) || 1);
+  useDocumentTitle(category && category !== 'all' ? `${category.replace(/-/g, ' ')} · Genres` : 'Browse Genres');
 
   const [genres, setGenres] = useState<MetaOption[]>([]);
   const [genresLoaded, setGenresLoaded] = useState(false);

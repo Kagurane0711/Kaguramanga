@@ -100,6 +100,10 @@ interface ReaderPrefsState extends PersistedReaderPrefs {
   isChapterRead: (mangaId: string, chapterId: string) => boolean;
   setShelf: (mangaId: string, shelf: ReadingShelf) => void;
   getShelf: (mangaId: string) => ReadingShelf;
+  importLibraryPrefs: (payload: {
+    shelves?: Record<string, unknown>;
+    readChapters?: Record<string, unknown>;
+  }) => void;
 }
 
 const initialPrefs = loadPrefs();
@@ -211,6 +215,45 @@ const useReaderPrefs = create<ReaderPrefsState>((set, get) => ({
 
   getShelf: (mangaId) => {
     return get().shelves[mangaId] || 'reading';
+  },
+
+  importLibraryPrefs: (payload) => {
+    set((state) => {
+      const nextShelves: Record<string, ReadingShelf> = { ...state.shelves };
+      if (payload.shelves && typeof payload.shelves === 'object') {
+        for (const [mangaId, rawShelf] of Object.entries(payload.shelves).slice(0, 500)) {
+          if (!mangaId || mangaId.length > 180) continue;
+          if (
+            rawShelf === 'reading' ||
+            rawShelf === 'plan_to_read' ||
+            rawShelf === 'completed' ||
+            rawShelf === 'dropped'
+          ) {
+            nextShelves[mangaId] = rawShelf;
+          }
+        }
+      }
+
+      const nextReadChapters: Record<string, string[]> = { ...state.readChapters };
+      if (payload.readChapters && typeof payload.readChapters === 'object') {
+        for (const [mangaId, rawList] of Object.entries(payload.readChapters).slice(0, MAX_MANGA_TRACKED)) {
+          if (!mangaId || mangaId.length > 180 || !Array.isArray(rawList)) continue;
+          const cleanIncoming = rawList
+            .filter((ch): ch is string => typeof ch === 'string' && ch.length > 0 && ch.length <= 180);
+          const merged = Array.from(new Set([...(nextReadChapters[mangaId] || []), ...cleanIncoming])).slice(
+            0,
+            MAX_CHAPTERS_PER_MANGA
+          );
+          if (merged.length > 0) {
+            nextReadChapters[mangaId] = merged;
+          }
+        }
+      }
+
+      writeJson(SHELVES_KEY, nextShelves);
+      writeJson(READ_CHAPTERS_KEY, nextReadChapters);
+      return { shelves: nextShelves, readChapters: nextReadChapters };
+    });
   },
 }));
 

@@ -6,6 +6,7 @@ import MangaCard from '../components/MangaCard.tsx';
 import SearchBar from '../components/SearchBar.tsx';
 import Pagination from '../components/Pagination.tsx';
 import CatalogSkeletonGrid from '../components/CatalogSkeletonGrid.tsx';
+import { useDocumentTitle } from '../hooks/useDocumentTitle.ts';
 import { mangaApi } from '../services/api.ts';
 import type { MangaListItem } from '../types/manga.ts';
 
@@ -14,6 +15,7 @@ export default function SearchPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const page = Math.max(1, Number(searchParams.get('page')) || 1);
   const decodedQuery = decodeURIComponent(query);
+  useDocumentTitle(decodedQuery.trim() ? `Search: ${decodedQuery.trim()}` : 'Search Manga');
 
   const [results, setResults] = useState<MangaListItem[]>([]);
   const [totalPages, setTotalPages] = useState(1);
