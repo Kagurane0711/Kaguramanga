@@ -1,5 +1,7 @@
 export type {
   AuthorOption,
+  AuthorSearchItem,
+  AuthorSearchResponse,
   AuthorWorksResponse,
   ChapterDetailResponse,
   ChapterIdOption,

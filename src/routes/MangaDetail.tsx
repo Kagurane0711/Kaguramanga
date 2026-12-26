@@ -271,6 +271,7 @@ export default function MangaDetail() {
                                 to={`/author/${encodeURIComponent(entry.name)}${
                                   entry.id ? `?id=${encodeURIComponent(entry.id)}` : ''
                                 }`}
+                                state={{ fromManga: { id: manga.id, name: manga.name } }}
                                 className="hover:text-rose-600 dark:hover:text-rose-400 underline-offset-4 hover:underline transition-colors"
                               >
                                 {entry.name}

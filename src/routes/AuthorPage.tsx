@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Link, useParams, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { ChevronLeft, UserRound } from 'lucide-react';
 import Navbar from '../components/Navbar.tsx';
 import Footer from '../components/Footer.tsx';
@@ -10,12 +10,27 @@ import { useDocumentTitle } from '../hooks/useDocumentTitle.ts';
 import { mangaApi } from '../services/api.ts';
 import type { MangaListItem } from '../types/manga.ts';
 
+interface AuthorLocationState {
+  fromManga?: {
+    id: string;
+    name?: string;
+  };
+}
+
 export default function AuthorPage() {
   const { name = '' } = useParams();
+  const location = useLocation();
+  const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const authorId = searchParams.get('id') || '';
   const nameQuery = searchParams.get('name') || '';
   const page = Math.max(1, Math.floor(Number(searchParams.get('page')) || 1));
+
+  const fromManga = (location.state as AuthorLocationState | null)?.fromManga;
+  const hasInAppHistory =
+    typeof window !== 'undefined' &&
+    typeof window.history.state?.idx === 'number' &&
+    window.history.state.idx > 0;
 
   const decodedName = useMemo(() => {
     if (!name) return nameQuery.trim();
@@ -84,13 +99,34 @@ export default function AuthorPage() {
 
       <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-8">
         <div className="space-y-4">
-          <Link
-            to="/"
-            className="inline-flex items-center gap-1.5 text-xs font-semibold text-zinc-600 dark:text-zinc-400 hover:text-zinc-950 dark:hover:text-zinc-100 transition-colors"
-          >
-            <ChevronLeft className="w-4 h-4" />
-            <span>Back to Catalog</span>
-          </Link>
+          {fromManga?.id ? (
+            <Link
+              to={`/manga/${encodeURIComponent(fromManga.id)}`}
+              className="inline-flex items-center gap-1.5 text-xs font-semibold text-zinc-600 dark:text-zinc-400 hover:text-zinc-950 dark:hover:text-zinc-100 transition-colors max-w-full"
+            >
+              <ChevronLeft className="w-4 h-4 shrink-0" />
+              <span className="truncate">
+                {fromManga.name ? `Back to ${fromManga.name}` : 'Back to Manga'}
+              </span>
+            </Link>
+          ) : hasInAppHistory ? (
+            <button
+              type="button"
+              onClick={() => navigate(-1)}
+              className="inline-flex items-center gap-1.5 text-xs font-semibold text-zinc-600 dark:text-zinc-400 hover:text-zinc-950 dark:hover:text-zinc-100 transition-colors cursor-pointer"
+            >
+              <ChevronLeft className="w-4 h-4 shrink-0" />
+              <span>Back</span>
+            </button>
+          ) : (
+            <Link
+              to="/"
+              className="inline-flex items-center gap-1.5 text-xs font-semibold text-zinc-600 dark:text-zinc-400 hover:text-zinc-950 dark:hover:text-zinc-100 transition-colors"
+            >
+              <ChevronLeft className="w-4 h-4 shrink-0" />
+              <span>Back to Catalog</span>
+            </Link>
+          )}
 
           <div className="flex items-end justify-between gap-4 border-b border-zinc-200 dark:border-zinc-800 amoled:border-zinc-900 pb-4">
             <div className="flex items-center gap-3 min-w-0">
@@ -157,7 +193,7 @@ export default function AuthorPage() {
                 onPageChange={(targetPage) => {
                   const next = new URLSearchParams(searchParams);
                   next.set('page', String(targetPage));
-                  setSearchParams(next);
+                  setSearchParams(next, { state: location.state });
                   window.scrollTo({ top: 0, behavior: 'smooth' });
                 }}
               />

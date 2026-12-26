@@ -8,6 +8,7 @@ import {
   fetchDailyFeaturedSeries,
   fetchMangaDetail,
   fetchMangaList,
+  searchAuthors,
   searchManga,
 } from '../services/mangahook.ts';
 import { createImageProxyHandler } from './imageProxy.ts';
@@ -136,6 +137,25 @@ export function createApiRouter() {
     } catch (err) {
       console.error('GET /api/search/:query error:', err);
       res.status(502).json({ message: 'Search is temporarily unavailable. Please try again.' });
+    }
+  });
+
+  router.get('/author/search', searchRateLimit, async (req: Request, res: Response) => {
+    try {
+      const q = sanitizeText(req.query.q, 120);
+      const page = Number(req.query.page ?? 1);
+      if (!q) {
+        return res.json({ authors: [], metaData: { total: 0, totalPages: 1 } });
+      }
+      const data = await searchAuthors(q, page);
+      res.setHeader(
+        'Cache-Control',
+        'public, max-age=60, s-maxage=300, stale-while-revalidate=1800'
+      );
+      res.json(data);
+    } catch (err) {
+      console.error('GET /api/author/search error:', err);
+      res.status(502).json({ message: 'Author search is temporarily unavailable. Please try again.' });
     }
   });
 

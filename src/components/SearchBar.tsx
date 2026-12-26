@@ -1,14 +1,15 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { BookOpen, Clock, Search, X } from 'lucide-react';
+import { BookOpen, Clock, Search, UserRound, X } from 'lucide-react';
 import { useClickOutsideOrEscape } from '../hooks/useClickOutsideOrEscape.ts';
 import { readStorageJson, writeStorageJson } from '../lib/storage.ts';
 import { mangaApi } from '../services/api.ts';
-import type { MangaListItem } from '../types/manga.ts';
+import type { AuthorSearchItem, MangaListItem } from '../types/manga.ts';
 
 const RECENT_SEARCHES_KEY = 'kagura_recent_searches';
 const MAX_RECENT_SEARCHES = 6;
 const MAX_SUGGESTIONS = 5;
+const MAX_AUTHOR_SUGGESTIONS = 3;
 
 function loadRecentSearches(): string[] {
   const parsed = readStorageJson<unknown>(RECENT_SEARCHES_KEY, []);
@@ -25,20 +26,29 @@ function saveRecentSearches(items: string[]) {
 interface SearchBarProps {
   initialQuery?: string;
   placeholder?: string;
+  searchMode?: 'manga' | 'author';
+  onSubmitQuery?: (query: string) => void;
 }
 
 export default function SearchBar({
   initialQuery = '',
-  placeholder = 'Search manga titles...',
+  placeholder,
+  searchMode = 'manga',
+  onSubmitQuery,
 }: SearchBarProps) {
   const [term, setTerm] = useState(initialQuery);
   const [open, setOpen] = useState(false);
   const [suggestions, setSuggestions] = useState<MangaListItem[]>([]);
+  const [authorSuggestions, setAuthorSuggestions] = useState<AuthorSearchItem[]>([]);
   const [loading, setLoading] = useState(false);
   const [recents, setRecents] = useState<string[]>(() => loadRecentSearches());
   const containerRef = useRef<HTMLDivElement>(null);
   const requestSeqRef = useRef(0);
   const navigate = useNavigate();
+
+  const resolvedPlaceholder =
+    placeholder ||
+    (searchMode === 'author' ? 'Search author or artist name...' : 'Search manga titles...');
 
   useEffect(() => {
     setTerm(initialQuery);
@@ -82,6 +92,7 @@ export default function SearchBar({
     const clean = term.trim();
     if (!open || clean.length < 2) {
       setSuggestions([]);
+      setAuthorSuggestions([]);
       setLoading(false);
       return;
     }
@@ -89,14 +100,40 @@ export default function SearchBar({
     const seq = ++requestSeqRef.current;
     setLoading(true);
     const timer = window.setTimeout(() => {
-      mangaApi
+      if (searchMode === 'author') {
+        mangaApi
+          .searchAuthors(clean, 1)
+          .then(({ data }) => {
+            if (requestSeqRef.current !== seq) return;
+            setSuggestions([]);
+            setAuthorSuggestions(Array.isArray(data.authors) ? data.authors.slice(0, 6) : []);
+          })
+          .catch(() => {
+            if (requestSeqRef.current === seq) setAuthorSuggestions([]);
+          })
+          .finally(() => {
+            if (requestSeqRef.current === seq) setLoading(false);
+          });
+        return;
+      }
+
+      const mangaReq = mangaApi
         .search(clean, 1)
-        .then(({ data }) => {
+        .then(({ data }) => (Array.isArray(data.mangaList) ? data.mangaList.slice(0, MAX_SUGGESTIONS) : []))
+        .catch(() => [] as MangaListItem[]);
+
+      const authorReq = mangaApi
+        .searchAuthors(clean, 1)
+        .then(({ data }) =>
+          Array.isArray(data.authors) ? data.authors.slice(0, MAX_AUTHOR_SUGGESTIONS) : []
+        )
+        .catch(() => [] as AuthorSearchItem[]);
+
+      void Promise.all([mangaReq, authorReq])
+        .then(([mangaHits, authorHits]) => {
           if (requestSeqRef.current !== seq) return;
-          setSuggestions(Array.isArray(data.mangaList) ? data.mangaList.slice(0, MAX_SUGGESTIONS) : []);
-        })
-        .catch(() => {
-          if (requestSeqRef.current === seq) setSuggestions([]);
+          setSuggestions(mangaHits);
+          setAuthorSuggestions(authorHits);
         })
         .finally(() => {
           if (requestSeqRef.current === seq) setLoading(false);
@@ -106,7 +143,7 @@ export default function SearchBar({
     return () => {
       window.clearTimeout(timer);
     };
-  }, [term, open]);
+  }, [term, open, searchMode]);
 
   const submitQuery = (rawQuery: string) => {
     const clean = rawQuery.trim();
@@ -114,7 +151,15 @@ export default function SearchBar({
     recordRecent(clean);
     setTerm(clean);
     setOpen(false);
-    navigate(`/search/${encodeURIComponent(clean)}`);
+    if (onSubmitQuery) {
+      onSubmitQuery(clean);
+      return;
+    }
+    navigate(
+      searchMode === 'author'
+        ? `/search/${encodeURIComponent(clean)}?type=author`
+        : `/search/${encodeURIComponent(clean)}`
+    );
   };
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -125,6 +170,7 @@ export default function SearchBar({
   const trimmed = term.trim();
   const showSuggestions = open && trimmed.length >= 2;
   const showRecents = open && trimmed.length < 2 && recents.length > 0;
+  const hasAnySuggestions = suggestions.length > 0 || authorSuggestions.length > 0;
 
   return (
     <div ref={containerRef} className="relative w-full">
@@ -139,8 +185,8 @@ export default function SearchBar({
               setTerm(e.target.value);
               if (!open) setOpen(true);
             }}
-            placeholder={placeholder}
-            aria-label="Search manga titles"
+            placeholder={resolvedPlaceholder}
+            aria-label={searchMode === 'author' ? 'Search author or artist name' : 'Search manga titles'}
             aria-expanded={showSuggestions || showRecents}
             autoComplete="off"
             className="flex-1 h-8 text-sm text-zinc-950 dark:text-zinc-100 placeholder-zinc-400 dark:placeholder-zinc-500 bg-transparent focus:outline-none min-w-0"
@@ -201,63 +247,109 @@ export default function SearchBar({
           )}
 
           {showSuggestions && (
-            <div className="divide-y divide-zinc-100 dark:divide-zinc-800/80 amoled:divide-zinc-900">
-              {loading && suggestions.length === 0 ? (
+            <div>
+              {loading && !hasAnySuggestions ? (
                 <p className="px-4 py-3 text-xs text-zinc-500 dark:text-zinc-400">
                   Searching...
                 </p>
-              ) : suggestions.length === 0 ? (
+              ) : !hasAnySuggestions ? (
                 <p className="px-4 py-3 text-xs text-zinc-500 dark:text-zinc-400">
                   No quick matches for &ldquo;{trimmed}&rdquo;. Press Enter for full search.
                 </p>
               ) : (
-                suggestions.map((item) => (
-                  <button
-                    key={item.id}
-                    type="button"
-                    role="option"
-                    onClick={() => {
-                      recordRecent(trimmed);
-                      setOpen(false);
-                      navigate(`/manga/${encodeURIComponent(item.id)}`);
-                    }}
-                    className="w-full flex items-center gap-3 px-3 py-2 text-left hover:bg-zinc-50 dark:hover:bg-zinc-800/60 amoled:hover:bg-zinc-900 transition-colors cursor-pointer"
-                  >
-                    <div className="w-9 h-12 rounded-md overflow-hidden bg-zinc-100 dark:bg-zinc-900 shrink-0">
-                      {item.image ? (
-                        <img
-                          src={item.image}
-                          alt=""
-                          aria-hidden="true"
-                          referrerPolicy="no-referrer"
-                          className="w-full h-full object-cover"
-                        />
-                      ) : (
-                        <div className="w-full h-full flex items-center justify-center bg-zinc-200 dark:bg-zinc-800">
-                          <BookOpen className="w-4 h-4 text-zinc-400" aria-hidden="true" />
-                        </div>
-                      )}
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <p className="font-display text-xs font-semibold text-zinc-950 dark:text-zinc-100 truncate">
-                        {item.title}
+                <>
+                  {authorSuggestions.length > 0 && (
+                    <div className="p-1.5 border-b border-zinc-100 dark:border-zinc-800/80 amoled:border-zinc-900">
+                      <p className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-zinc-400 dark:text-zinc-500">
+                        Authors / Artists
                       </p>
-                      <p className="text-[11px] text-zinc-500 dark:text-zinc-400 truncate mt-0.5">
-                        {item.chapter || 'Latest'}
-                      </p>
+                      {authorSuggestions.map((author) => (
+                        <button
+                          key={author.id}
+                          type="button"
+                          role="option"
+                          onClick={() => {
+                            recordRecent(trimmed);
+                            setOpen(false);
+                            navigate(
+                              `/author/${encodeURIComponent(author.name)}?id=${encodeURIComponent(author.id)}`
+                            );
+                          }}
+                          className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-left hover:bg-zinc-50 dark:hover:bg-zinc-800/60 amoled:hover:bg-zinc-900 transition-colors cursor-pointer"
+                        >
+                          <span className="w-7 h-7 rounded-lg bg-zinc-100 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 flex items-center justify-center shrink-0">
+                            <UserRound className="w-3.5 h-3.5 text-rose-600 dark:text-rose-400" aria-hidden="true" />
+                          </span>
+                          <span className="text-xs font-semibold text-zinc-900 dark:text-zinc-100 truncate flex-1 min-w-0">
+                            {author.name}
+                          </span>
+                          {author.worksCount > 0 && (
+                            <span className="text-[11px] font-mono-nums text-zinc-400 dark:text-zinc-500 shrink-0">
+                              {`${author.worksCount} ${author.worksCount === 1 ? 'work' : 'works'}`}
+                            </span>
+                          )}
+                        </button>
+                      ))}
                     </div>
-                  </button>
-                ))
-              )}
+                  )}
 
-              {suggestions.length > 0 && (
-                <button
-                  type="button"
-                  onClick={() => submitQuery(trimmed)}
-                  className="w-full px-3 py-2 text-center text-xs font-semibold text-rose-600 dark:text-rose-400 hover:bg-zinc-50 dark:hover:bg-zinc-800/60 amoled:hover:bg-zinc-900 transition-colors cursor-pointer"
-                >
-                  View all results for &ldquo;{trimmed}&rdquo;
-                </button>
+                  {suggestions.length > 0 && (
+                    <div className="divide-y divide-zinc-100 dark:divide-zinc-800/80 amoled:divide-zinc-900">
+                      {searchMode === 'manga' && authorSuggestions.length > 0 && (
+                        <p className="px-3.5 pt-2 pb-1 text-[10px] font-semibold uppercase tracking-wider text-zinc-400 dark:text-zinc-500">
+                          Manga
+                        </p>
+                      )}
+                      {suggestions.map((item) => (
+                        <button
+                          key={item.id}
+                          type="button"
+                          role="option"
+                          onClick={() => {
+                            recordRecent(trimmed);
+                            setOpen(false);
+                            navigate(`/manga/${encodeURIComponent(item.id)}`);
+                          }}
+                          className="w-full flex items-center gap-3 px-3 py-2 text-left hover:bg-zinc-50 dark:hover:bg-zinc-800/60 amoled:hover:bg-zinc-900 transition-colors cursor-pointer"
+                        >
+                          <div className="w-9 h-12 rounded-md overflow-hidden bg-zinc-100 dark:bg-zinc-900 shrink-0">
+                            {item.image ? (
+                              <img
+                                src={item.image}
+                                alt=""
+                                aria-hidden="true"
+                                referrerPolicy="no-referrer"
+                                className="w-full h-full object-cover"
+                              />
+                            ) : (
+                              <div className="w-full h-full flex items-center justify-center bg-zinc-200 dark:bg-zinc-800">
+                                <BookOpen className="w-4 h-4 text-zinc-400" aria-hidden="true" />
+                              </div>
+                            )}
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <p className="font-display text-xs font-semibold text-zinc-950 dark:text-zinc-100 truncate">
+                              {item.title}
+                            </p>
+                            <p className="text-[11px] text-zinc-500 dark:text-zinc-400 truncate mt-0.5">
+                              {item.chapter || 'Latest'}
+                            </p>
+                          </div>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => submitQuery(trimmed)}
+                    className="w-full px-3 py-2 text-center text-xs font-semibold text-rose-600 dark:text-rose-400 border-t border-zinc-100 dark:border-zinc-800/80 hover:bg-zinc-50 dark:hover:bg-zinc-800/60 amoled:hover:bg-zinc-900 transition-colors cursor-pointer"
+                  >
+                    {searchMode === 'author'
+                      ? `View all authors matching “${trimmed}”`
+                      : `View all results for “${trimmed}”`}
+                  </button>
+                </>
               )}
             </div>
           )}

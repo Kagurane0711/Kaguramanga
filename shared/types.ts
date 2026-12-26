@@ -92,3 +92,17 @@ export interface AuthorWorksResponse {
     totalPages: number;
   };
 }
+
+export interface AuthorSearchItem {
+  id: string;
+  name: string;
+  worksCount: number;
+}
+
+export interface AuthorSearchResponse {
+  authors: AuthorSearchItem[];
+  metaData: {
+    total: number;
+    totalPages: number;
+  };
+}

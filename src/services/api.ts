@@ -1,4 +1,5 @@
 import type {
+  AuthorSearchResponse,
   AuthorWorksResponse,
   ChapterDetailResponse,
   MangaDetailResponse,
@@ -366,6 +367,22 @@ export const mangaApi = {
           })),
         };
       },
+      { staleMs: 10 * 60_000 }
+    );
+  },
+
+  searchAuthors: async (query: string, page = 1) => {
+    const cleanQuery = query.trim();
+    const cleanPage = Math.max(1, Math.floor(Number(page) || 1));
+    const key = `author-search:${cleanQuery.toLowerCase()}:${cleanPage}`;
+    return cachedClientGet<AuthorSearchResponse>(
+      key,
+      2 * 60_000,
+      async () =>
+        fetchJson<AuthorSearchResponse>('/author/search', {
+          q: cleanQuery,
+          page: cleanPage,
+        }),
       { staleMs: 10 * 60_000 }
     );
   },

@@ -201,9 +201,7 @@ export default function Navbar() {
       {mobileMenuOpen && (
         <div className="md:hidden border-t border-zinc-200 dark:border-zinc-800 amoled:border-zinc-900 bg-white dark:bg-[#18181b] amoled:bg-black px-4 py-3 space-y-2">
           <div className="space-y-1">
-            {navLinks
-              .filter((link) => link.to !== '/search')
-              .map((link) => (
+            {navLinks.map((link) => (
                 <Link
                   key={link.label}
                   to={link.to}
