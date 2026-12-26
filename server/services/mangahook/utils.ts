@@ -209,6 +209,84 @@ export function mergeChapterSources(
   return sortChaptersDesc(dedupeById(merged));
 }
 
+const DAY_MS = 86_400_000;
+
+/**
+ * Separates clearly misnumbered/stale upstream outlier chapters at the top of a
+ * descending chapter list (e.g. batch-imported Chapter 41/42/62 dated months older
+ * than the real Chapter 40) without hiding genuinely newer chapters.
+ */
+export function splitMisnumberedChapters(
+  chapters: MangaChapterItem[],
+  mdMaxChapter?: number | null
+): { chapterList: MangaChapterItem[]; misnumberedChapters: MangaChapterItem[] } {
+  if (chapters.length < 3) {
+    return { chapterList: chapters, misnumberedChapters: [] };
+  }
+
+  const parsed = chapters.map((item) => ({
+    item,
+    num: parseChapterNumber(item.name),
+    dateMs: parseDateMs(item.createdAt),
+  }));
+
+  const hasMdMax =
+    typeof mdMaxChapter === 'number' && Number.isFinite(mdMaxChapter) && mdMaxChapter > 0;
+  const latestMdAnchorMs = hasMdMax
+    ? parsed.reduce(
+        (best, entry) =>
+          entry.num !== null && entry.num <= mdMaxChapter && entry.dateMs > best
+            ? entry.dateMs
+            : best,
+        0
+      )
+    : 0;
+
+  const misnumberedChapters: MangaChapterItem[] = [];
+  let cutIndex = 0;
+
+  // Scan strictly from the top (newest chapter number down) so mid-series re-uploads
+  // and decimal extras are never misclassified.
+  for (let i = 0; i < parsed.length; i++) {
+    const candidate = parsed[i];
+    if (candidate.num === null || candidate.dateMs <= 0) break;
+
+    if (hasMdMax) {
+      if (candidate.num <= mdMaxChapter) break;
+      const isStaleAboveMd =
+        latestMdAnchorMs > 0 && latestMdAnchorMs - candidate.dateMs >= 7 * DAY_MS;
+      if (!isStaleAboveMd) break;
+      misnumberedChapters.push(candidate.item);
+      cutIndex = i + 1;
+      continue;
+    }
+
+    const candFloor = Math.floor(candidate.num);
+    const newerLowerIntegers = new Set<number>();
+    for (let j = i + 1; j < parsed.length; j++) {
+      const other = parsed[j];
+      if (other.num === null || other.dateMs <= 0) continue;
+      const otherFloor = Math.floor(other.num);
+      if (otherFloor < candFloor && other.dateMs - candidate.dateMs >= 30 * DAY_MS) {
+        newerLowerIntegers.add(otherFloor);
+        if (newerLowerIntegers.size >= 2) break;
+      }
+    }
+    if (newerLowerIntegers.size < 2) break;
+    misnumberedChapters.push(candidate.item);
+    cutIndex = i + 1;
+  }
+
+  if (misnumberedChapters.length === 0) {
+    return { chapterList: chapters, misnumberedChapters: [] };
+  }
+
+  return {
+    chapterList: chapters.slice(cutIndex),
+    misnumberedChapters,
+  };
+}
+
 export function normalizeTitle(str: string): string {
   return str
     .toLowerCase()

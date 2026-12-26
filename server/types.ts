@@ -1,4 +1,6 @@
 export type {
+  AuthorOption,
+  AuthorWorksResponse,
   ChapterDetailResponse,
   ChapterIdOption,
   ChapterImageItem,

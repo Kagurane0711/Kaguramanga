@@ -20,6 +20,7 @@ import {
   parseChapterNumber,
   scoreTitleMatch,
   sortChaptersDesc,
+  splitMisnumberedChapters,
   toProxyImageUrl,
 } from '../server/services/mangahook/utils.ts';
 import {
@@ -204,6 +205,67 @@ describe('mangahook.utils chapter and title helpers', () => {
     assert.equal(err.name, 'UpstreamHttpError');
     assert.equal(err.status, 404);
     assert.equal(err.message, 'Not found');
+  });
+});
+
+describe('mangahook.utils splitMisnumberedChapters', () => {
+  const mkCh = (id: string, name: string, createdAt: string) => ({
+    id,
+    path: `/ch/${id}`,
+    name,
+    view: '—',
+    createdAt,
+  });
+
+  it('separates stale outlier chapters above MangaDex max chapter', () => {
+    const chapters = [
+      mkCh('c62', 'Chapter 62', 'May 12, 2026'),
+      mkCh('c42', 'Chapter 42', 'May 12, 2026'),
+      mkCh('c41', 'Chapter 41', 'May 12, 2026'),
+      mkCh('c40', 'Chapter 40', 'Dec 26, 2026'),
+      mkCh('c39', 'Chapter 39', 'Nov 26, 2026'),
+    ];
+    const res = splitMisnumberedChapters(chapters, 40);
+    assert.deepEqual(res.chapterList.map((c) => c.id), ['c40', 'c39']);
+    assert.deepEqual(res.misnumberedChapters.map((c) => c.id), ['c62', 'c42', 'c41']);
+  });
+
+  it('keeps genuinely newer chapters ahead of MangaDex', () => {
+    const chapters = [
+      mkCh('c41', 'Chapter 41', 'Dec 28, 2026'),
+      mkCh('c40', 'Chapter 40', 'Dec 26, 2026'),
+      mkCh('c39', 'Chapter 39', 'Nov 26, 2026'),
+    ];
+    const res = splitMisnumberedChapters(chapters, 40);
+    assert.deepEqual(res.chapterList.map((c) => c.id), ['c41', 'c40', 'c39']);
+    assert.deepEqual(res.misnumberedChapters, []);
+  });
+
+  it('separates stale outlier chapters on slug-only routes using lower integer anchors', () => {
+    const chapters = [
+      mkCh('c62', 'Chapter 62', 'May 12, 2026'),
+      mkCh('c42', 'Chapter 42', 'May 12, 2026'),
+      mkCh('c41', 'Chapter 41', 'May 12, 2026'),
+      mkCh('c40', 'Chapter 40', 'Dec 26, 2026'),
+      mkCh('c39', 'Chapter 39', 'Nov 26, 2026'),
+      mkCh('c34', 'Chapter 34', 'May 12, 2026'),
+    ];
+    const res = splitMisnumberedChapters(chapters);
+    assert.deepEqual(res.chapterList.map((c) => c.id), ['c40', 'c39', 'c34']);
+    assert.deepEqual(res.misnumberedChapters.map((c) => c.id), ['c62', 'c42', 'c41']);
+  });
+
+  it('never flags decimal extras or mid-series re-uploads', () => {
+    const chapters = [
+      mkCh('c31-3', 'Chapter 31.3', 'Dec 21, 2026'),
+      mkCh('c31-2', 'Chapter 31.2', 'Dec 15, 2026'),
+      mkCh('c30-1', 'Chapter 30.1', 'Jul 14, 2026'),
+      mkCh('c30', 'Chapter 30', 'Dec 5, 2026'),
+      mkCh('c29', 'Chapter 29', 'Dec 5, 2026'),
+    ];
+    const res = splitMisnumberedChapters(chapters);
+    assert.deepEqual(res.chapterList.map((c) => c.id), ['c31-3', 'c31-2', 'c30-1', 'c30', 'c29']);
+    assert.deepEqual(res.misnumberedChapters, []);
   });
 });
 

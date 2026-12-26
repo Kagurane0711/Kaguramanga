@@ -12,6 +12,7 @@ const Genres = lazy(() => import('./routes/Genres.tsx'));
 const MangaDetail = lazy(() => import('./routes/MangaDetail.tsx'));
 const MangaReader = lazy(() => import('./routes/MangaReader.tsx'));
 const SearchPage = lazy(() => import('./routes/SearchPage.tsx'));
+const AuthorPage = lazy(() => import('./routes/AuthorPage.tsx'));
 const Library = lazy(() => import('./routes/Library.tsx'));
 const NotFound = lazy(() => import('./routes/NotFound.tsx'));
 
@@ -52,6 +53,8 @@ export default function App() {
           <Route path="/manhwa" element={<Manhwa />} />
           <Route path="/genres" element={<Genres />} />
           <Route path="/genres/:category" element={<Genres />} />
+          <Route path="/author" element={<AuthorPage />} />
+          <Route path="/author/:name" element={<AuthorPage />} />
           <Route path="/manga/:id" element={<MangaDetail />} />
           <Route path="/read/:id/:ch" element={<MangaReader />} />
           <Route path="/search" element={<SearchPage />} />

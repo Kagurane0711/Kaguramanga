@@ -3,6 +3,7 @@ import type { Request, Response } from 'express';
 import { createRateLimiter } from '../middleware/rateLimit.ts';
 import {
   GENRE_OPTIONS,
+  fetchAuthorWorks,
   fetchChapterDetail,
   fetchDailyFeaturedSeries,
   fetchMangaDetail,
@@ -135,6 +136,26 @@ export function createApiRouter() {
     } catch (err) {
       console.error('GET /api/search/:query error:', err);
       res.status(502).json({ message: 'Search is temporarily unavailable. Please try again.' });
+    }
+  });
+
+  router.get('/author', searchRateLimit, async (req: Request, res: Response) => {
+    try {
+      const name = sanitizeText(req.query.name, 120);
+      const id = sanitizeText(req.query.id, 64);
+      const page = Number(req.query.page ?? 1);
+      if (!name && !id) {
+        return res.status(400).json({ message: 'Author name or ID is required.' });
+      }
+      const data = await fetchAuthorWorks({ name, id, page });
+      res.setHeader(
+        'Cache-Control',
+        'public, max-age=60, s-maxage=300, stale-while-revalidate=1800'
+      );
+      res.json(data);
+    } catch (err) {
+      console.error('GET /api/author error:', err);
+      res.status(502).json({ message: 'Unable to load author works right now. Please try again.' });
     }
   });
 

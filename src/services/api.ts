@@ -1,4 +1,5 @@
 import type {
+  AuthorWorksResponse,
   ChapterDetailResponse,
   MangaDetailResponse,
   MangaListResponse,
@@ -331,6 +332,32 @@ export const mangaApi = {
           `/search/${encodeURIComponent(query)}`,
           { page }
         );
+        return {
+          ...data,
+          mangaList: (data.mangaList || []).map((m) => ({
+            ...m,
+            image: resolveMediaUrl(m.image),
+          })),
+        };
+      },
+      { staleMs: 10 * 60_000 }
+    );
+  },
+
+  getAuthorWorks: async (params: { name?: string; id?: string; page?: number }) => {
+    const cleanName = (params.name || '').trim();
+    const cleanId = (params.id || '').trim();
+    const page = Math.max(1, Math.floor(Number(params.page) || 1));
+    const key = `author:${cleanId || cleanName.toLowerCase()}:${page}`;
+    return cachedClientGet<AuthorWorksResponse>(
+      key,
+      2 * 60_000,
+      async () => {
+        const data = await fetchJson<AuthorWorksResponse>('/author', {
+          name: cleanName || undefined,
+          id: cleanId || undefined,
+          page,
+        });
         return {
           ...data,
           mangaList: (data.mangaList || []).map((m) => ({

@@ -250,7 +250,36 @@ export default function MangaDetail() {
 
                     {/* Unboxed inline metadata with separators */}
                     <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-sm text-zinc-600 dark:text-zinc-400">
-                      <span className="font-medium text-zinc-900 dark:text-zinc-100">{manga.author}</span>
+                      <span className="font-medium text-zinc-900 dark:text-zinc-100">
+                        {(() => {
+                          const authorEntries: Array<{ id?: string; name: string }> =
+                            manga.authors && manga.authors.length > 0
+                              ? manga.authors
+                              : manga.author && !/^unknown(?:\s+author)?$/i.test(manga.author.trim())
+                                ? manga.author
+                                    .split(',')
+                                    .map((part) => part.trim())
+                                    .filter(Boolean)
+                                    .map((name) => ({ name }))
+                                : [];
+                          if (authorEntries.length === 0) {
+                            return manga.author || 'Unknown Author';
+                          }
+                          return authorEntries.map((entry, idx) => (
+                            <span key={`${entry.id || entry.name}-${idx}`}>
+                              <Link
+                                to={`/author/${encodeURIComponent(entry.name)}${
+                                  entry.id ? `?id=${encodeURIComponent(entry.id)}` : ''
+                                }`}
+                                className="hover:text-rose-600 dark:hover:text-rose-400 underline-offset-4 hover:underline transition-colors"
+                              >
+                                {entry.name}
+                              </Link>
+                              {idx < authorEntries.length - 1 ? ', ' : null}
+                            </span>
+                          ));
+                        })()}
+                      </span>
                       <span aria-hidden="true">·</span>
                       <span>{manga.status}</span>
                       <span aria-hidden="true">·</span>
@@ -391,6 +420,29 @@ export default function MangaDetail() {
                     );
                   })}
                 </div>
+              )}
+
+              {manga.misnumberedChapters && manga.misnumberedChapters.length > 0 && (
+                <details className="pt-4 border-t border-zinc-200 dark:border-zinc-800 amoled:border-zinc-900">
+                  <summary className="text-xs font-medium text-zinc-500 dark:text-zinc-400 hover:text-zinc-800 dark:hover:text-zinc-200 cursor-pointer select-none">
+                    {manga.misnumberedChapters.length} likely misnumbered chapter
+                    {manga.misnumberedChapters.length === 1 ? '' : 's'} from source (hidden from main list)
+                  </summary>
+                  <div className="mt-3 divide-y divide-zinc-100 dark:divide-zinc-800/80 amoled:divide-zinc-900">
+                    {manga.misnumberedChapters.map((ch, idx) => (
+                      <Link
+                        key={`mis-${ch.id}-${idx}`}
+                        to={`/read/${encodeURIComponent(manga.id)}/${encodeURIComponent(ch.id)}`}
+                        className="flex items-center justify-between gap-4 py-2 px-2 rounded-lg text-xs text-zinc-500 dark:text-zinc-400 hover:bg-zinc-50 dark:hover:bg-zinc-800/60 hover:text-rose-600 dark:hover:text-rose-400 transition-colors"
+                      >
+                        <span className="truncate font-medium">{ch.name}</span>
+                        <span className="font-mono-nums shrink-0">
+                          {ch.view} · {ch.createdAt}
+                        </span>
+                      </Link>
+                    ))}
+                  </div>
+                </details>
               )}
             </section>
           </>

@@ -28,8 +28,10 @@ import {
   getExternalBase,
   getExternalHeaders,
   mergeChapterSources,
+  parseChapterNumber,
   pickNewestDateLabel,
   sortChaptersDesc,
+  splitMisnumberedChapters,
   toProxyImageUrl,
 } from './utils.ts';
 
@@ -84,13 +86,17 @@ export async function fetchMangaDetail(
         const origin: 'manga' | 'manhwa' =
           series.attributes.originalLanguage === 'ko' ? 'manhwa' : 'manga';
         const title = extractPrimaryTitle(series, origin);
-        const authors = Array.from(
-          new Set(
-            (series.relationships || [])
-              .filter((r) => (r.type === 'author' || r.type === 'artist') && r.attributes?.name)
-              .map((r) => r.attributes!.name!.trim())
-          )
-        );
+        const seenAuthors = new Set<string>();
+        const authorsList: Array<{ id?: string; name: string }> = [];
+        for (const r of series.relationships || []) {
+          if (r.type !== 'author' && r.type !== 'artist') continue;
+          const rawName = r.attributes?.name?.trim();
+          if (!rawName) continue;
+          const key = r.id || rawName.toLowerCase();
+          if (seenAuthors.has(key)) continue;
+          seenAuthors.add(key);
+          authorsList.push(r.id ? { id: r.id, name: rawName } : { name: rawName });
+        }
         const genres = Array.from(
           new Set(
             (series.attributes.tags || [])
@@ -105,19 +111,30 @@ export async function fetchMangaDetail(
           hookChapters = await fetchAllChapters(hookSlug).catch(() => [] as MangaChapterItem[]);
         }
 
-        const chapterList = mergeChapterSources(hookChapters, mdChapters);
+        const mergedChapters = mergeChapterSources(hookChapters, mdChapters);
+        const mdMaxChapter = mdChapters.reduce<number | null>((max, ch) => {
+          const num = parseChapterNumber(ch.name);
+          if (num === null) return max;
+          return max === null || num > max ? num : max;
+        }, null);
+        const { chapterList, misnumberedChapters } = splitMisnumberedChapters(
+          mergedChapters,
+          mdMaxChapter
+        );
         const follows = stats[mdUuid];
         return {
           id,
           imageUrl: extractMangaDexCover(series),
           name: title,
-          author: authors.length > 0 ? authors.join(', ') : 'Unknown Author',
+          author: authorsList.length > 0 ? authorsList.map((a) => a.name).join(', ') : 'Unknown Author',
+          ...(authorsList.length > 0 ? { authors: authorsList } : {}),
           status: formatMangaDexStatus(series.attributes.status),
           updated: pickNewestDateLabel(formatShortDate(series.attributes.updatedAt), chapterList),
           view: follows !== undefined ? formatCompactCount(follows) : '—',
           description: extractMangaDexDescription(series) || 'No synopsis available.',
           genres,
           chapterList,
+          ...(misnumberedChapters.length > 0 ? { misnumberedChapters } : {}),
         };
       }
 
@@ -186,18 +203,30 @@ export async function fetchMangaDetail(
       }
 
       const uniqueGenres = Array.from(new Set(genres));
+      const slugAuthors =
+        author && !/^unknown(?:\s+author)?$/i.test(author.trim())
+          ? author
+              .split(',')
+              .map((part) => part.trim())
+              .filter(Boolean)
+              .map((part) => ({ name: part }))
+          : [];
+      const { chapterList: cleanChapters, misnumberedChapters } =
+        splitMisnumberedChapters(chapterList);
 
       return {
         id,
         imageUrl: toProxyImageUrl(rawCover),
         name,
         author,
+        ...(slugAuthors.length > 0 ? { authors: slugAuthors } : {}),
         status,
-        updated: pickNewestDateLabel(updated, chapterList),
+        updated: pickNewestDateLabel(updated, cleanChapters),
         view,
         description,
         genres: uniqueGenres,
-        chapterList,
+        chapterList: cleanChapters,
+        ...(misnumberedChapters.length > 0 ? { misnumberedChapters } : {}),
       };
     },
     { bypassCache: bypass }

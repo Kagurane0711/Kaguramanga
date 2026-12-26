@@ -9,3 +9,4 @@ export {
 } from './mangahook/featured.ts';
 export { fetchChapterDetail, fetchMangaDetail } from './mangahook/details.ts';
 export { searchManga } from './mangahook/search.ts';
+export { fetchAuthorWorks } from './mangahook/author.ts';

@@ -57,6 +57,7 @@ export interface MangaDexListItem {
     tags?: MangaDexTag[];
   };
   relationships?: Array<{
+    id?: string;
     type: string;
     attributes?: {
       fileName?: string;

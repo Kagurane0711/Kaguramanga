@@ -35,17 +35,24 @@ export interface MangaChapterItem {
   createdAt: string;
 }
 
+export interface AuthorOption {
+  id?: string;
+  name: string;
+}
+
 export interface MangaDetailResponse {
   id: string;
   imageUrl: string;
   name: string;
   author: string;
+  authors?: AuthorOption[];
   status: string;
   updated: string;
   view: string;
   description: string;
   genres: string[];
   chapterList: MangaChapterItem[];
+  misnumberedChapters?: MangaChapterItem[];
 }
 
 export interface ChapterIdOption {
@@ -73,6 +80,15 @@ export interface ChapterDetailResponse {
 export interface SearchResponse {
   mangaList: MangaListItem[];
   metaData: {
+    totalPages: number;
+  };
+}
+
+export interface AuthorWorksResponse {
+  author: AuthorOption;
+  mangaList: MangaListItem[];
+  metaData: {
+    totalStories: number;
     totalPages: number;
   };
 }
