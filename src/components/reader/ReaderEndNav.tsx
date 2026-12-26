@@ -7,6 +7,7 @@ interface ReaderEndNavProps {
   nextChapter: ChapterIdOption | null;
   isSwipeMode: boolean;
   isFullscreen?: boolean;
+  prevPullProgress?: number;
   nextPullProgress: number;
   activePageIndex: number;
   totalPages: number;
@@ -19,6 +20,7 @@ export default function ReaderEndNav({
   nextChapter,
   isSwipeMode,
   isFullscreen = false,
+  prevPullProgress = 0,
   nextPullProgress,
   activePageIndex,
   totalPages,
@@ -49,13 +51,41 @@ export default function ReaderEndNav({
               <ChevronRight className="w-4 h-4" />
             </button>
           </div>
-          {nextChapter && (
+          {(prevChapter || nextChapter) && (
             <p className="text-center text-[11px] text-zinc-400 dark:text-zinc-500">
               {isSwipeMode
-                ? `Swipe forward or keep scrolling on the last page for ${nextChapter.name}`
-                : `Keep scrolling past the end for ${nextChapter.name}`}
+                ? prevChapter && nextChapter
+                  ? 'Swipe or scroll past the first/last page to switch chapters'
+                  : nextChapter
+                    ? `Swipe forward or keep scrolling on the last page for ${nextChapter.name}`
+                    : `Swipe back or scroll up on the first page for ${prevChapter!.name}`
+                : prevChapter && nextChapter
+                  ? 'Keep scrolling past the top or end to switch chapters'
+                  : nextChapter
+                    ? `Keep scrolling past the end for ${nextChapter.name}`
+                    : `Keep scrolling past the top for ${prevChapter!.name}`}
             </p>
           )}
+        </div>
+      )}
+
+      {prevChapter && prevPullProgress > 0.05 && (
+        <div
+          role="status"
+          aria-live="polite"
+          className={`fixed ${isFullscreen ? 'top-4' : 'top-16'} left-1/2 -translate-x-1/2 z-30 pointer-events-none w-56 max-w-[calc(100vw-2rem)] bg-white/95 dark:bg-[#18181b]/95 amoled:bg-black/95 backdrop-blur border border-zinc-200 dark:border-zinc-800 rounded-xl px-3 py-2 shadow-lg space-y-1.5`}
+        >
+          <p className="text-[11px] font-semibold text-zinc-800 dark:text-zinc-100 truncate text-center">
+            {prevPullProgress >= 1
+              ? `Opening ${prevChapter.name}...`
+              : `Previous: ${prevChapter.name}`}
+          </p>
+          <div className="h-1 w-full bg-zinc-200 dark:bg-zinc-800 rounded-full overflow-hidden">
+            <div
+              className="h-full bg-rose-600 transition-[width] duration-75"
+              style={{ width: `${Math.min(100, Math.round(prevPullProgress * 100))}%` }}
+            />
+          </div>
         </div>
       )}
 

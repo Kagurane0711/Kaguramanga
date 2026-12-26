@@ -19,6 +19,7 @@ import {
 } from './mangadex.ts';
 import { fetchAllChapters, resolveMdToHookSlug } from './resolver.ts';
 import {
+  UpstreamHttpError,
   dedupeById,
   fetchHtml,
   fetchJson,
@@ -31,6 +32,8 @@ import {
   sortChaptersDesc,
   toProxyImageUrl,
 } from './utils.ts';
+
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 interface CachedChapterPages {
   images: ChapterDetailResponse['images'];
@@ -70,6 +73,9 @@ export async function fetchMangaDetail(
       // MangaDex-indexed series (`md-<uuid>`): fast metadata + merged MangaHook & MangaDex chapters so daily drops never lag behind
       if (id.startsWith('md-')) {
         const mdUuid = id.slice(3);
+        if (!UUID_PATTERN.test(mdUuid)) {
+          throw new UpstreamHttpError('Series not found.', 404);
+        }
         const [series, stats, mdChapters] = await Promise.all([
           fetchMangaDexSeries(mdUuid, { bypassCache: bypass }),
           fetchMangaDexStats([mdUuid]),
@@ -227,6 +233,9 @@ export async function fetchChapterDetail(
     cachedFetch<CachedChapterPages>(pageCacheKey, 15 * 60_000, 2 * 60 * 60_000, async () => {
       if (chapterId.startsWith('mdch-')) {
         const chUuid = chapterId.slice(5);
+        if (!UUID_PATTERN.test(chUuid)) {
+          throw new UpstreamHttpError('Chapter not found.', 404);
+        }
         const rawImages = await fetchMangaDexChapterImages(chUuid);
         const images = rawImages.map((img, idx) => ({ ...img, page: idx + 1 }));
         return {

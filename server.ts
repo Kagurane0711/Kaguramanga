@@ -63,9 +63,14 @@ async function startServer() {
     const distDir = path.resolve(process.cwd(), 'dist');
     app.use(
       express.static(distDir, {
-        maxAge: '7d',
-        immutable: true,
         index: false,
+        setHeaders: (res, filePath) => {
+          const isHashedAsset = filePath.includes(`${path.sep}assets${path.sep}`);
+          res.setHeader(
+            'Cache-Control',
+            isHashedAsset ? 'public, max-age=604800, immutable' : 'public, max-age=3600'
+          );
+        },
       })
     );
     app.get('*', (_req, res) => {

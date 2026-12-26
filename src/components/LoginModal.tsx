@@ -132,8 +132,10 @@ export default function LoginModal({ open, onClose, onSuccess }: LoginModalProps
           <div className="flex items-center justify-between gap-3">
             <div className="font-display text-lg font-extrabold tracking-tight text-zinc-950 dark:text-zinc-50 inline-flex items-center gap-2">
               <img
-                src="/logo.png"
+                src="/logo-sm.webp"
                 alt=""
+                width={24}
+                height={24}
                 aria-hidden="true"
                 className="w-6 h-6 rounded-md object-cover shrink-0"
               />

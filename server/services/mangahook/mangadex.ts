@@ -6,6 +6,7 @@ import type {
 import { cachedFetch, getCached, setCached } from './cache.ts';
 import { MANGADEX_API_BASE } from './constants.ts';
 import {
+  UpstreamHttpError,
   dedupeById,
   formatCompactCount,
   formatShortDate,
@@ -30,7 +31,7 @@ export async function fetchMangaDexJson<T>(
     signal: AbortSignal.timeout(timeoutMs),
   });
   if (!res.ok) {
-    throw new Error(`${errorLabel} HTTP ${res.status}`);
+    throw new UpstreamHttpError(`${errorLabel} HTTP ${res.status}`, res.status);
   }
   return (await res.json()) as T;
 }

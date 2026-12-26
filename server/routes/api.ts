@@ -10,6 +10,7 @@ import {
   searchManga,
 } from '../services/mangahook.ts';
 import { createImageProxyHandler } from './imageProxy.ts';
+import { UpstreamHttpError } from '../services/mangahook/utils.ts';
 
 function sanitizeText(raw: unknown, maxLen: number): string {
   if (typeof raw !== 'string') return '';
@@ -91,6 +92,9 @@ export function createApiRouter() {
       );
       res.json(data);
     } catch (err) {
+      if (err instanceof UpstreamHttpError && err.status === 404) {
+        return res.status(404).json({ message: 'Series not found.' });
+      }
       console.error('GET /api/manga/:id error:', err);
       res.status(502).json({ message: 'Unable to load series details right now. Please try again.' });
     }
@@ -110,6 +114,9 @@ export function createApiRouter() {
       );
       res.json(data);
     } catch (err) {
+      if (err instanceof UpstreamHttpError && err.status === 404) {
+        return res.status(404).json({ message: 'Chapter not found.' });
+      }
       console.error('GET /api/manga/:id/:ch error:', err);
       res.status(502).json({ message: 'Unable to load chapter pages right now. Please try again.' });
     }

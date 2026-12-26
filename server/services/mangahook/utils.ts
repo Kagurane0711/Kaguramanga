@@ -24,6 +24,15 @@ export function getExternalHeaders(): Record<string, string> {
   return key ? { 'x-api-key': key } : {};
 }
 
+export class UpstreamHttpError extends Error {
+  status: number;
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = 'UpstreamHttpError';
+    this.status = status;
+  }
+}
+
 export async function fetchHtml(url: string, retries = 1): Promise<string> {
   let lastStatus = 0;
   for (let attempt = 0; attempt <= retries; attempt++) {
@@ -46,7 +55,7 @@ export async function fetchHtml(url: string, retries = 1): Promise<string> {
     }
     break;
   }
-  throw new Error(`MangaHook upstream HTTP ${lastStatus} for ${url}`);
+  throw new UpstreamHttpError(`MangaHook upstream HTTP ${lastStatus} for ${url}`, lastStatus);
 }
 
 export async function fetchJson<T>(url: string, headers: Record<string, string> = {}): Promise<T> {
@@ -60,7 +69,7 @@ export async function fetchJson<T>(url: string, headers: Record<string, string> 
     signal: AbortSignal.timeout(15_000),
   });
   if (!res.ok) {
-    throw new Error(`MangaHook upstream HTTP ${res.status} for ${url}`);
+    throw new UpstreamHttpError(`MangaHook upstream HTTP ${res.status} for ${url}`, res.status);
   }
   return (await res.json()) as T;
 }

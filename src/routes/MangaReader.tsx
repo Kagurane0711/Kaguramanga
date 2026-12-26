@@ -94,6 +94,8 @@ export default function MangaReader() {
       : logicalPages.length;
   const activePageIndex =
     logicalPages.length > 0 ? Math.min(pageIndex, logicalPages.length - 1) : 0;
+  const isOnFirstPage =
+    logicalPages.length > 0 && activePageIndex <= 0;
   const isOnLastPage =
     logicalPages.length > 0 && activePageIndex >= logicalPages.length - 1;
 
@@ -191,6 +193,7 @@ export default function MangaReader() {
   );
 
   const {
+    prevPullProgress,
     nextPullProgress,
     resetGestureState,
     handleTouchStart,
@@ -202,11 +205,14 @@ export default function MangaReader() {
     error,
     mode,
     isSwipeMode,
+    isOnFirstPage,
     isOnLastPage,
     logicalPageCount: logicalPages.length,
+    prevChapter,
     nextChapter,
     settingsOpen,
     zoom,
+    resumePendingRef: pendingResumePageRef,
     onGoToChapter: goToChapter,
     onChangePage: changePage,
   });
@@ -561,6 +567,7 @@ export default function MangaReader() {
             nextChapter={nextChapter}
             isSwipeMode={isSwipeMode}
             isFullscreen={isFullscreen}
+            prevPullProgress={prevPullProgress}
             nextPullProgress={nextPullProgress}
             activePageIndex={activePageIndex}
             totalPages={totalPages}

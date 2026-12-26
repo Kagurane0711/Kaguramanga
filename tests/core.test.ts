@@ -12,6 +12,7 @@ import {
   parseImageHeaderSize,
 } from '../server/services/mangahook/imageMeta.ts';
 import {
+  UpstreamHttpError,
   dedupeById,
   extractSlugFromHref,
   mergeChapterSources,
@@ -195,6 +196,14 @@ describe('mangahook.utils chapter and title helpers', () => {
       toProxyImageUrl('/api/proxy/image?url=already'),
       '/api/proxy/image?url=already'
     );
+  });
+
+  it('preserves HTTP status on UpstreamHttpError', () => {
+    const err = new UpstreamHttpError('Not found', 404);
+    assert.ok(err instanceof Error);
+    assert.equal(err.name, 'UpstreamHttpError');
+    assert.equal(err.status, 404);
+    assert.equal(err.message, 'Not found');
   });
 });
 

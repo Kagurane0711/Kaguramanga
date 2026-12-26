@@ -195,7 +195,10 @@ async function fetchOriginSeparatedList(params: {
     );
 
     const exactPages = Math.max(1, Math.ceil(totalStories / pageSize));
-    const effectivePage = Math.min(page, exactPages);
+    if (page > exactPages) {
+      return { mangaList: [], metaData: buildCatalogMetaData(totalStories, exactPages) };
+    }
+    const effectivePage = page;
     const start = (effectivePage - 1) * pageSize;
     const end = Math.min(start + pageSize, totalStories);
     const needed = Math.max(0, end - start);
@@ -294,7 +297,7 @@ export async function fetchMangaList(
   },
   options: { prefetchNext?: boolean } = { prefetchNext: true }
 ): Promise<MangaListResponse> {
-  const page = Math.max(1, Number(params.page) || 1);
+  const page = Math.max(1, Math.floor(Number(params.page) || 1));
   const type = (params.type || 'latest').toLowerCase();
   const state = (params.state || 'all').toLowerCase();
   const category = params.category || 'all';
@@ -325,6 +328,14 @@ export async function fetchMangaList(
   }
 
   const filterKey = `${origin}:${type}:${state}:${categorySlug}`;
+  const cachedTotal = latestTotalsByFilter.get(filterKey);
+  if (cachedTotal && page > cachedTotal.totalPages) {
+    return {
+      mangaList: [],
+      metaData: buildCatalogMetaData(cachedTotal.totalStories, cachedTotal.totalPages),
+    };
+  }
+
   const cacheKey = `list:${origin}:${page}:${type}:${state}:${categorySlug}`;
   const payload = await cachedFetch<MangaListResponse>(
     cacheKey,
@@ -339,7 +350,7 @@ export async function fetchMangaList(
           categorySlug,
           origin,
         });
-        if (separated.mangaList.length > 0) {
+        if (separated.mangaList.length > 0 || page > separated.metaData.totalPages) {
           return separated;
         }
       } catch (err) {

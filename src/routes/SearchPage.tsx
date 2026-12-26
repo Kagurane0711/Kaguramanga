@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useParams, useSearchParams } from 'react-router-dom';
 import Navbar from '../components/Navbar.tsx';
 import Footer from '../components/Footer.tsx';
@@ -13,8 +13,16 @@ import type { MangaListItem } from '../types/manga.ts';
 export default function SearchPage() {
   const { query = '' } = useParams();
   const [searchParams, setSearchParams] = useSearchParams();
-  const page = Math.max(1, Number(searchParams.get('page')) || 1);
-  const decodedQuery = decodeURIComponent(query);
+  const page = Math.max(1, Math.floor(Number(searchParams.get('page')) || 1));
+  const queryParam = searchParams.get('q') || '';
+  const decodedQuery = useMemo(() => {
+    if (!query) return queryParam;
+    try {
+      return decodeURIComponent(query);
+    } catch {
+      return query;
+    }
+  }, [query, queryParam]);
   useDocumentTitle(decodedQuery.trim() ? `Search: ${decodedQuery.trim()}` : 'Search Manga');
 
   const [results, setResults] = useState<MangaListItem[]>([]);
@@ -97,7 +105,11 @@ export default function SearchPage() {
               page={page}
               totalPages={totalPages}
               showJump={false}
-              onPageChange={(targetPage) => setSearchParams({ page: String(targetPage) })}
+              onPageChange={(targetPage) => {
+                const next = new URLSearchParams(searchParams);
+                next.set('page', String(targetPage));
+                setSearchParams(next);
+              }}
             />
           </div>
         )}

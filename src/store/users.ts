@@ -177,24 +177,8 @@ const useUsers = create<UsersState>((set, get) => {
         return;
       }
 
-      // Defer loading Firebase SDK until browser is idle so initial catalog render is unblocked
-      if (typeof window !== 'undefined') {
-        const win = window as Window & {
-          requestIdleCallback?: (cb: IdleRequestCallback, opts?: IdleRequestOptions) => number;
-        };
-        if (typeof win.requestIdleCallback === 'function') {
-          win.requestIdleCallback(
-            () => {
-              void startAuthSync();
-            },
-            { timeout: 3000 }
-          );
-        } else {
-          win.setTimeout(() => {
-            void startAuthSync();
-          }, 1500);
-        }
-      }
+      // Skip loading Firebase SDK for guests without an auth hint; LoginModal, Library, and sign-in actions call ensureAuthLoaded() on demand.
+      set({ authReady: true });
     },
 
     signInWithGoogle: async () => {
