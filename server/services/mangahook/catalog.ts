@@ -1,20 +1,19 @@
 import { load } from 'cheerio';
 import type { MangaListItem, MangaListMetaData, MangaListResponse } from '../../types.ts';
-import { cachedFetch, getCached, inFlightRequests, setCached } from './cache.ts';
+import { cachedFetch, getCached, inFlightRequests, setBoundedLru, setCached } from './cache.ts';
 import {
   DEMOGRAPHIC_BUCKETS,
   DEMOGRAPHIC_SLUGS,
   GENRE_OPTIONS,
-  MANGADEX_API_BASE,
   MANGADEX_MAX_WINDOW,
   MANGAKAKALOT_BASE,
   resolveCategorySlug,
 } from './constants.ts';
 import {
+  fetchMangaDexJson,
   fetchMangaDexStats,
   getMangaDexTagMap,
   mapMangaDexItemsToList,
-  type MangaDexChapterRef,
   type MangaDexListItem,
   type MangaDexListResponse,
 } from './mangadex.ts';
@@ -46,11 +45,7 @@ const latestTotalsByFilter = new Map<string, { totalStories: number; totalPages:
 function recordLatestFilterTotal(filterKey: string, totalStories: number, pageSize = 24) {
   if (!Number.isFinite(totalStories) || totalStories < 0) return;
   const totalPages = Math.max(1, Math.ceil(totalStories / pageSize));
-  if (latestTotalsByFilter.size > 500) {
-    const oldestKey = latestTotalsByFilter.keys().next().value;
-    if (oldestKey) latestTotalsByFilter.delete(oldestKey);
-  }
-  latestTotalsByFilter.set(filterKey, { totalStories, totalPages });
+  setBoundedLru(latestTotalsByFilter, filterKey, { totalStories, totalPages }, 500);
   setCached(`md-total:${filterKey}`, totalStories, 2 * 60_000, 5 * 60_000);
 }
 
@@ -145,14 +140,11 @@ async function fetchOriginSeparatedList(params: {
     if (demographic) {
       qs.append('publicationDemographic[]', demographic);
     }
-    const res = await fetch(`${MANGADEX_API_BASE}/manga?${qs.toString()}`, {
-      headers: { 'User-Agent': 'KaguraMangaReader/1.0', Accept: 'application/json' },
-      signal: AbortSignal.timeout(12_000),
-    });
-    if (!res.ok) {
-      throw new Error(`Origin catalog HTTP ${res.status}`);
-    }
-    return (await res.json()) as MangaDexListResponse;
+    return fetchMangaDexJson<MangaDexListResponse>(
+      `/manga?${qs.toString()}`,
+      12_000,
+      'Origin catalog'
+    );
   };
 
   const fetchBucketWindow = async (
@@ -445,161 +437,4 @@ export async function fetchMangaList(
   }
 
   return payload;
-}
-
-export interface DailyFeaturedResponse {
-  featured: MangaListItem | null;
-  window: '24h' | '72h' | 'popular';
-}
-
-export async function fetchDailyFeaturedSeries(
-  origin: 'manga' | 'manhwa' = 'manga'
-): Promise<DailyFeaturedResponse> {
-  const cacheKey = `featured:daily:${origin}`;
-  return cachedFetch<DailyFeaturedResponse>(cacheKey, 10 * 60_000, 30 * 60_000, async () => {
-    const tagMap = await getMangaDexTagMap();
-    const longStripId = origin === 'manga' ? tagMap.get('long-strip') : undefined;
-
-    const buildMangaQs = (extra: (qs: URLSearchParams) => void) => {
-      const qs = new URLSearchParams();
-      qs.append('includes[]', 'cover_art');
-      qs.append('contentRating[]', 'safe');
-      qs.append('contentRating[]', 'suggestive');
-      qs.append('originalLanguage[]', origin === 'manhwa' ? 'ko' : 'ja');
-      if (longStripId) {
-        qs.append('excludedTags[]', longStripId);
-      }
-      qs.set('order[followedCount]', 'desc');
-      extra(qs);
-      return qs;
-    };
-
-    const hydrateWinner = async (
-      winner: MangaDexListItem,
-      latestChapterMap?: Map<string, string>
-    ): Promise<MangaListItem> => {
-      const stats = await fetchMangaDexStats([winner.id]);
-      const [mapped] = mapMangaDexItemsToList([winner], stats, origin);
-      const publishedCh = latestChapterMap?.get(winner.id);
-      if (publishedCh && (!winner.attributes.lastChapter || !mapped.chapter.startsWith('Chapter '))) {
-        return { ...mapped, chapter: `Chapter ${publishedCh}` };
-      }
-      return mapped;
-    };
-
-    try {
-      const since24h = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString().slice(0, 19);
-      const fetchChapterPage = async (offset: number) => {
-        const cqs = new URLSearchParams();
-        cqs.append('translatedLanguage[]', 'en');
-        cqs.set('includeExternalUrl', '0');
-        cqs.set('publishAtSince', since24h);
-        cqs.set('order[publishAt]', 'desc');
-        cqs.set('limit', '100');
-        cqs.set('offset', String(offset));
-        const res = await fetch(`${MANGADEX_API_BASE}/chapter?${cqs.toString()}`, {
-          headers: { 'User-Agent': 'KaguraMangaReader/1.0', Accept: 'application/json' },
-          signal: AbortSignal.timeout(8_000),
-        });
-        if (!res.ok) return { data: [] as MangaDexChapterRef[], total: 0 };
-        const json = (await res.json()) as { data?: MangaDexChapterRef[]; total?: number };
-        return { data: json.data || [], total: json.total || 0 };
-      };
-
-      const firstPage = await fetchChapterPage(0);
-      const chapters = [...firstPage.data];
-      if (firstPage.total > 100) {
-        const secondPage = await fetchChapterPage(100);
-        chapters.push(...secondPage.data);
-      }
-
-      const latestChapterByManga = new Map<string, string>();
-      const activeIds: string[] = [];
-      for (const ch of chapters) {
-        const mangaId = ch.relationships?.find((r) => r.type === 'manga')?.id;
-        if (!mangaId) continue;
-        if (!latestChapterByManga.has(mangaId)) {
-          activeIds.push(mangaId);
-          latestChapterByManga.set(mangaId, ch.attributes?.chapter?.trim() || '');
-        }
-        if (activeIds.length >= 100) break;
-      }
-
-      if (activeIds.length > 0) {
-        const mqs = buildMangaQs((qs) => {
-          for (const id of activeIds) qs.append('ids[]', id);
-          qs.set('limit', '10');
-        });
-        const mres = await fetch(`${MANGADEX_API_BASE}/manga?${mqs.toString()}`, {
-          headers: { 'User-Agent': 'KaguraMangaReader/1.0', Accept: 'application/json' },
-          signal: AbortSignal.timeout(8_000),
-        });
-        if (mres.ok) {
-          const mjson = (await mres.json()) as MangaDexListResponse;
-          const winner = mjson.data?.[0];
-          if (winner) {
-            return {
-              featured: await hydrateWinner(winner, latestChapterByManga),
-              window: '24h',
-            };
-          }
-        }
-      }
-    } catch (err) {
-      console.warn(`Daily 24h featured lookup fallback for ${origin}:`, err);
-    }
-
-    try {
-      const since72h = new Date(Date.now() - 72 * 60 * 60 * 1000).toISOString().slice(0, 19);
-      const mqs = buildMangaQs((qs) => {
-        qs.append('availableTranslatedLanguage[]', 'en');
-        qs.set('hasAvailableChapters', 'true');
-        qs.set('updatedAtSince', since72h);
-        qs.set('limit', '5');
-      });
-      const mres = await fetch(`${MANGADEX_API_BASE}/manga?${mqs.toString()}`, {
-        headers: { 'User-Agent': 'KaguraMangaReader/1.0', Accept: 'application/json' },
-        signal: AbortSignal.timeout(8_000),
-      });
-      if (mres.ok) {
-        const mjson = (await mres.json()) as MangaDexListResponse;
-        const winner = mjson.data?.[0];
-        if (winner) {
-          return {
-            featured: await hydrateWinner(winner),
-            window: '72h',
-          };
-        }
-      }
-    } catch (err) {
-      console.warn(`72h featured lookup fallback for ${origin}:`, err);
-    }
-
-    const top = await fetchMangaList(
-      { page: 1, type: 'topview', state: 'all', category: 'all', origin },
-      { prefetchNext: false }
-    );
-    return {
-      featured: top.mangaList[0] || null,
-      window: 'popular',
-    };
-  });
-}
-
-export function warmCatalogCaches(): void {
-  void fetchDailyFeaturedSeries('manga').catch(() => {});
-  void fetchDailyFeaturedSeries('manhwa').catch(() => {});
-  void fetchMangaList({ page: 1, type: 'latest', state: 'all', category: 'all', origin: 'manga' }, { prefetchNext: false }).catch(() => {});
-  void fetchMangaList({ page: 1, type: 'latest', state: 'all', category: 'all', origin: 'manhwa' }, { prefetchNext: false }).catch(() => {});
-}
-
-let catalogSchedulerStarted = false;
-
-export function startCatalogRefreshScheduler(intervalMs = 15 * 60_000): void {
-  if (catalogSchedulerStarted || process.env.VERCEL) return;
-  catalogSchedulerStarted = true;
-  const timer = setInterval(() => {
-    warmCatalogCaches();
-  }, intervalMs);
-  timer.unref?.();
 }

@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { readStorageString, writeStorageString } from '../lib/storage.ts';
 
 export type ThemeMode = 'light' | 'dark' | 'amoled';
 
@@ -19,9 +20,9 @@ export function applyThemeToDocument(theme: ThemeMode) {
 
 function getInitialTheme(): ThemeMode {
   if (typeof window === 'undefined') return 'light';
+  const stored = readStorageString(THEME_STORAGE_KEY);
+  if (isValidTheme(stored)) return stored;
   try {
-    const stored = window.localStorage.getItem(THEME_STORAGE_KEY);
-    if (isValidTheme(stored)) return stored;
     return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
   } catch {
     return 'light';
@@ -42,11 +43,7 @@ const useTheme = create<ThemeState>((set, get) => ({
 
   setTheme: (theme: ThemeMode) => {
     applyThemeToDocument(theme);
-    try {
-      window.localStorage.setItem(THEME_STORAGE_KEY, theme);
-    } catch {
-      // ignore storage errors
-    }
+    writeStorageString(THEME_STORAGE_KEY, theme);
     set({ theme });
   },
 

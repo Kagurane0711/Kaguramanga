@@ -12,7 +12,11 @@ import {
   ZoomOut,
 } from 'lucide-react';
 import { useClickOutsideOrEscape } from '../../hooks/useClickOutsideOrEscape.ts';
-import type { AutoScrollSpeed, PageWidth, ReadingMode } from '../../store/readerPrefs.ts';
+import useReaderPrefs, {
+  type AutoScrollSpeed,
+  type PageWidth,
+  type ReadingMode,
+} from '../../store/readerPrefs.ts';
 
 export const AUTO_SCROLL_SPEEDS: readonly AutoScrollSpeed[] = [1, 2, 3, 4, 5];
 
@@ -20,49 +24,39 @@ interface ReaderSettingsPopoverProps {
   open: boolean;
   onToggle: () => void;
   onClose: () => void;
-  mode: ReadingMode;
   onModeChange: (nextMode: ReadingMode) => void;
-  width: PageWidth;
-  onWidthChange: (nextWidth: PageWidth) => void;
-  fitMode: 'height' | 'width';
-  onFitModeChange: (nextFit: 'height' | 'width') => void;
-  zoom: number;
-  onZoomChange: (nextZoom: number) => void;
-  onResetZoom: () => void;
   currentPage: number;
   totalPages: number;
   onJumpToPage: (pageNumber: number) => void;
   isFullscreen: boolean;
   onToggleFullscreen: () => void;
-  autoScrollEnabled: boolean;
-  onAutoScrollEnabledChange: (enabled: boolean) => void;
-  autoScrollSpeed: AutoScrollSpeed;
-  onAutoScrollSpeedChange: (speed: AutoScrollSpeed) => void;
 }
 
 export default function ReaderSettingsPopover({
   open,
   onToggle,
   onClose,
-  mode,
   onModeChange,
-  width,
-  onWidthChange,
-  fitMode,
-  onFitModeChange,
-  zoom,
-  onZoomChange,
-  onResetZoom,
   currentPage,
   totalPages,
   onJumpToPage,
   isFullscreen,
   onToggleFullscreen,
-  autoScrollEnabled,
-  onAutoScrollEnabledChange,
-  autoScrollSpeed,
-  onAutoScrollSpeedChange,
 }: ReaderSettingsPopoverProps) {
+  const {
+    mode,
+    width,
+    fitMode,
+    zoom,
+    autoScrollEnabled,
+    autoScrollSpeed,
+    setWidth,
+    setFitMode,
+    setZoom,
+    resetZoom,
+    setAutoScrollEnabled,
+    setAutoScrollSpeed,
+  } = useReaderPrefs();
   const settingsRef = useRef<HTMLDivElement | null>(null);
   const isSwipeMode = mode === 'swipe_ltr' || mode === 'swipe_rtl';
   const [draftPage, setDraftPage] = useState(String(currentPage));
@@ -170,7 +164,7 @@ export default function ReaderSettingsPopover({
                 <button
                   key={opt.id}
                   type="button"
-                  onClick={() => onWidthChange(opt.id)}
+                  onClick={() => setWidth(opt.id)}
                   className={`py-1.5 px-1 rounded-lg border text-[11px] font-medium transition-colors cursor-pointer ${
                     width === opt.id
                       ? 'bg-zinc-950 text-white border-zinc-950 dark:bg-zinc-100 dark:text-zinc-950 dark:border-zinc-100'
@@ -190,7 +184,7 @@ export default function ReaderSettingsPopover({
               </span>
               <button
                 type="button"
-                onClick={() => onFitModeChange(fitMode === 'height' ? 'width' : 'height')}
+                onClick={() => setFitMode(fitMode === 'height' ? 'width' : 'height')}
                 className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-[11px] font-semibold bg-zinc-50 dark:bg-zinc-900 text-zinc-800 dark:text-zinc-200 border border-zinc-200 dark:border-zinc-800 rounded-lg hover:border-zinc-400 transition-colors cursor-pointer"
               >
                 {fitMode === 'height' ? (
@@ -215,7 +209,7 @@ export default function ReaderSettingsPopover({
             <div className="inline-flex items-center bg-zinc-50 border border-zinc-200 dark:bg-zinc-900 dark:border-zinc-800 rounded-lg overflow-hidden">
               <button
                 type="button"
-                onClick={() => onZoomChange(zoom - 0.15)}
+                onClick={() => setZoom(zoom - 0.15)}
                 disabled={zoom <= 0.75}
                 aria-label="Zoom out"
                 className="p-1.5 text-zinc-600 hover:text-zinc-950 hover:bg-zinc-200/60 dark:text-zinc-300 dark:hover:text-white dark:hover:bg-zinc-800 disabled:opacity-40 transition-colors cursor-pointer"
@@ -224,7 +218,7 @@ export default function ReaderSettingsPopover({
               </button>
               <button
                 type="button"
-                onClick={onResetZoom}
+                onClick={resetZoom}
                 title="Reset zoom"
                 className="px-2.5 text-[11px] font-mono-nums font-semibold text-zinc-800 dark:text-zinc-100 hover:text-rose-600 dark:hover:text-rose-400 transition-colors cursor-pointer"
               >
@@ -232,7 +226,7 @@ export default function ReaderSettingsPopover({
               </button>
               <button
                 type="button"
-                onClick={() => onZoomChange(zoom + 0.15)}
+                onClick={() => setZoom(zoom + 0.15)}
                 disabled={zoom >= 2}
                 aria-label="Zoom in"
                 className="p-1.5 text-zinc-600 hover:text-zinc-950 hover:bg-zinc-200/60 dark:text-zinc-300 dark:hover:text-white dark:hover:bg-zinc-800 disabled:opacity-40 transition-colors cursor-pointer"
@@ -294,7 +288,7 @@ export default function ReaderSettingsPopover({
                 role="switch"
                 aria-checked={autoScrollEnabled}
                 aria-label="Toggle auto scroll"
-                onClick={() => onAutoScrollEnabledChange(!autoScrollEnabled)}
+                onClick={() => setAutoScrollEnabled(!autoScrollEnabled)}
                 className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors cursor-pointer ${
                   autoScrollEnabled ? 'bg-rose-600' : 'bg-zinc-300 dark:bg-zinc-700'
                 }`}
@@ -317,7 +311,7 @@ export default function ReaderSettingsPopover({
                     <button
                       key={spd}
                       type="button"
-                      onClick={() => onAutoScrollSpeedChange(spd)}
+                      onClick={() => setAutoScrollSpeed(spd)}
                       className={`px-2 py-1 text-[10px] font-mono-nums font-semibold rounded-md border transition-colors cursor-pointer ${
                         autoScrollSpeed === spd
                           ? 'bg-zinc-950 text-white border-zinc-950 dark:bg-zinc-100 dark:text-zinc-950 dark:border-zinc-100'

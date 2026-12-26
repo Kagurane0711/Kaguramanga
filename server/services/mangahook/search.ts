@@ -1,8 +1,9 @@
 import { load } from 'cheerio';
 import type { MangaListItem, SearchResponse } from '../../types.ts';
 import { cachedFetch } from './cache.ts';
-import { MANGADEX_API_BASE, MANGAKAKALOT_BASE } from './constants.ts';
+import { MANGAKAKALOT_BASE } from './constants.ts';
 import {
+  fetchMangaDexJson,
   fetchMangaDexStats,
   mapMangaDexItemsToList,
   type MangaDexListResponse,
@@ -32,14 +33,11 @@ async function searchMangaDex(queryStr: string, page: number): Promise<SearchRes
   qs.set('hasAvailableChapters', 'true');
   qs.set('order[relevance]', 'desc');
 
-  const res = await fetch(`${MANGADEX_API_BASE}/manga?${qs.toString()}`, {
-    headers: { 'User-Agent': 'KaguraMangaReader/1.0', Accept: 'application/json' },
-    signal: AbortSignal.timeout(10_000),
-  });
-  if (!res.ok) {
-    throw new Error(`Search catalog HTTP ${res.status}`);
-  }
-  const mdData = (await res.json()) as MangaDexListResponse;
+  const mdData = await fetchMangaDexJson<MangaDexListResponse>(
+    `/manga?${qs.toString()}`,
+    10_000,
+    'Search catalog'
+  );
   const items = mdData.data || [];
   const stats = await fetchMangaDexStats(items.map((i) => i.id));
   const mangaList = mapMangaDexItemsToList(items, stats, 'manga');

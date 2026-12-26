@@ -1,4 +1,11 @@
 import { create } from 'zustand';
+import {
+  readStorageJson,
+  readStorageString,
+  removeStorageKey,
+  writeStorageJson,
+  writeStorageString,
+} from '../lib/storage.ts';
 import { sanitizeBlueprintImage, sanitizeBlueprintText } from './firebaseHelpers.ts';
 import type { MangaBookmark, ReadingHistoryItem, User } from '../types/manga.ts';
 
@@ -13,55 +20,29 @@ const LEGACY_TOKEN_KEYS = [
   'mangaTokenTimestamp',
 ] as const;
 
+const readLocalJson = readStorageJson;
+const writeLocalJson = writeStorageJson;
+
 function purgeLegacyLocalTokens() {
-  if (typeof window === 'undefined') return;
-  try {
-    for (const key of LEGACY_TOKEN_KEYS) {
-      window.localStorage.removeItem(key);
-    }
-  } catch {
-    // Ignore storage access errors
+  for (const key of LEGACY_TOKEN_KEYS) {
+    removeStorageKey(key);
   }
 }
 
 purgeLegacyLocalTokens();
 
-function readLocalJson<T>(key: string, fallback: T): T {
-  if (typeof window === 'undefined') return fallback;
-  try {
-    const raw = window.localStorage.getItem(key);
-    return raw ? (JSON.parse(raw) as T) : fallback;
-  } catch {
-    return fallback;
-  }
-}
-
-function writeLocalJson<T>(key: string, value: T) {
-  if (typeof window === 'undefined') return;
-  try {
-    window.localStorage.setItem(key, JSON.stringify(value));
-  } catch {
-    // Ignore quota errors
-  }
-}
-
 function setAuthHint(hasSession: boolean) {
-  if (typeof window === 'undefined') return;
-  try {
-    if (hasSession) {
-      window.localStorage.setItem(AUTH_HINT_KEY, '1');
-    } else {
-      window.localStorage.removeItem(AUTH_HINT_KEY);
-    }
-  } catch {
-    // Ignore storage errors
+  if (hasSession) {
+    writeStorageString(AUTH_HINT_KEY, '1');
+  } else {
+    removeStorageKey(AUTH_HINT_KEY);
   }
 }
 
 function hasImmediateAuthSignal(): boolean {
   if (typeof window === 'undefined') return false;
+  if (readStorageString(AUTH_HINT_KEY) === '1') return true;
   try {
-    if (window.localStorage.getItem(AUTH_HINT_KEY) === '1') return true;
     if (window.sessionStorage.getItem(REDIRECT_PENDING_KEY) === '1') return true;
     if (window.location.pathname === '/library' || window.location.pathname === '/login') {
       return true;
@@ -73,15 +54,15 @@ function hasImmediateAuthSignal(): boolean {
 }
 
 function clearAllLocalLibraryData() {
+  removeStorageKey(GUEST_BOOKMARKS_KEY);
+  removeStorageKey(GUEST_HISTORY_KEY);
+  removeStorageKey(AUTH_HINT_KEY);
+  for (const key of LEGACY_TOKEN_KEYS) {
+    removeStorageKey(key);
+  }
   if (typeof window === 'undefined') return;
   try {
-    window.localStorage.removeItem(GUEST_BOOKMARKS_KEY);
-    window.localStorage.removeItem(GUEST_HISTORY_KEY);
-    window.localStorage.removeItem(AUTH_HINT_KEY);
     window.sessionStorage.removeItem(REDIRECT_PENDING_KEY);
-    for (const key of LEGACY_TOKEN_KEYS) {
-      window.localStorage.removeItem(key);
-    }
   } catch {
     // Ignore storage access errors
   }

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { isEditableTarget } from './readerUtils.ts';
 
 interface UseFullscreenOptions {
   settingsOpen: boolean;
@@ -114,13 +115,7 @@ export function useFullscreen({ settingsOpen }: UseFullscreenOptions) {
   // Keyboard shortcuts: F toggles fullscreen; Escape exits CSS fallback fullscreen
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      const target = e.target;
-      if (
-        target instanceof HTMLInputElement ||
-        target instanceof HTMLSelectElement ||
-        target instanceof HTMLTextAreaElement ||
-        (target instanceof HTMLElement && target.isContentEditable)
-      ) {
+      if (isEditableTarget(e.target)) {
         return;
       }
 

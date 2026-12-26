@@ -1,7 +1,7 @@
 import { Link } from 'react-router-dom';
 import { ChevronLeft, Maximize } from 'lucide-react';
 import ThemeToggle from '../ThemeToggle.tsx';
-import type { AutoScrollSpeed, PageWidth, ReadingMode } from '../../store/readerPrefs.ts';
+import type { ReadingMode } from '../../store/readerPrefs.ts';
 import type { ChapterIdOption } from '../../types/manga.ts';
 import ReaderSettingsPopover from './ReaderSettingsPopover.tsx';
 
@@ -15,24 +15,12 @@ interface ReaderTopBarProps {
   settingsOpen: boolean;
   onToggleSettings: () => void;
   onCloseSettings: () => void;
-  mode: ReadingMode;
   onModeChange: (nextMode: ReadingMode) => void;
-  width: PageWidth;
-  onWidthChange: (nextWidth: PageWidth) => void;
-  fitMode: 'height' | 'width';
-  onFitModeChange: (nextFit: 'height' | 'width') => void;
-  zoom: number;
-  onZoomChange: (nextZoom: number) => void;
-  onResetZoom: () => void;
   currentPage: number;
   totalPages: number;
   onJumpToPage: (pageNumber: number) => void;
   isFullscreen: boolean;
   onToggleFullscreen: () => void;
-  autoScrollEnabled: boolean;
-  onAutoScrollEnabledChange: (enabled: boolean) => void;
-  autoScrollSpeed: AutoScrollSpeed;
-  onAutoScrollSpeedChange: (speed: AutoScrollSpeed) => void;
 }
 
 export default function ReaderTopBar({
@@ -45,24 +33,12 @@ export default function ReaderTopBar({
   settingsOpen,
   onToggleSettings,
   onCloseSettings,
-  mode,
   onModeChange,
-  width,
-  onWidthChange,
-  fitMode,
-  onFitModeChange,
-  zoom,
-  onZoomChange,
-  onResetZoom,
   currentPage,
   totalPages,
   onJumpToPage,
   isFullscreen,
   onToggleFullscreen,
-  autoScrollEnabled,
-  onAutoScrollEnabledChange,
-  autoScrollSpeed,
-  onAutoScrollSpeedChange,
 }: ReaderTopBarProps) {
   return (
     <header className="sticky top-0 z-40 bg-white/95 dark:bg-[#111114]/95 amoled:bg-black/95 backdrop-blur border-b border-zinc-200 dark:border-zinc-800 amoled:border-zinc-900 transition-colors">
@@ -116,24 +92,12 @@ export default function ReaderTopBar({
             open={settingsOpen}
             onToggle={onToggleSettings}
             onClose={onCloseSettings}
-            mode={mode}
             onModeChange={onModeChange}
-            width={width}
-            onWidthChange={onWidthChange}
-            fitMode={fitMode}
-            onFitModeChange={onFitModeChange}
-            zoom={zoom}
-            onZoomChange={onZoomChange}
-            onResetZoom={onResetZoom}
             currentPage={currentPage}
             totalPages={totalPages}
             onJumpToPage={onJumpToPage}
             isFullscreen={isFullscreen}
             onToggleFullscreen={onToggleFullscreen}
-            autoScrollEnabled={autoScrollEnabled}
-            onAutoScrollEnabledChange={onAutoScrollEnabledChange}
-            autoScrollSpeed={autoScrollSpeed}
-            onAutoScrollSpeedChange={onAutoScrollSpeedChange}
           />
 
           <ThemeToggle variant="dropdown" compact />

@@ -1,9 +1,8 @@
 import http from 'node:http';
-import compression from 'compression';
 import express from 'express';
 import path from 'node:path';
 import dotenv from 'dotenv';
-import { applySecurityMiddleware } from './server/middleware/security.ts';
+import { configureExpressApp } from './server/middleware/appSetup.ts';
 import { createApiRouter } from './server/routes/api.ts';
 import { startCatalogRefreshScheduler, warmCatalogCaches } from './server/services/mangahook.ts';
 
@@ -21,13 +20,8 @@ async function startServer() {
       ? 1
       : false;
 
-  app.set('trust proxy', trustProxy);
-  app.disable('x-powered-by');
-  app.use(compression({ threshold: 1024 }));
-  app.use(express.json({ limit: '100kb' }));
-  app.use(express.urlencoded({ extended: true, limit: '100kb' }));
-
-  applySecurityMiddleware(app, {
+  configureExpressApp(app, {
+    trustProxy,
     includeProductionCsp: true,
     defaultCorsOrigin: 'http://localhost:3000',
   });

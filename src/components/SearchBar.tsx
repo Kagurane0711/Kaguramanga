@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { BookOpen, Clock, Search, X } from 'lucide-react';
 import { useClickOutsideOrEscape } from '../hooks/useClickOutsideOrEscape.ts';
+import { readStorageJson, writeStorageJson } from '../lib/storage.ts';
 import { mangaApi } from '../services/api.ts';
 import type { MangaListItem } from '../types/manga.ts';
 
@@ -10,26 +11,15 @@ const MAX_RECENT_SEARCHES = 6;
 const MAX_SUGGESTIONS = 5;
 
 function loadRecentSearches(): string[] {
-  if (typeof window === 'undefined') return [];
-  try {
-    const raw = window.localStorage.getItem(RECENT_SEARCHES_KEY);
-    const parsed: unknown = raw ? JSON.parse(raw) : [];
-    if (!Array.isArray(parsed)) return [];
-    return parsed
-      .filter((v): v is string => typeof v === 'string' && v.trim().length > 0)
-      .slice(0, MAX_RECENT_SEARCHES);
-  } catch {
-    return [];
-  }
+  const parsed = readStorageJson<unknown>(RECENT_SEARCHES_KEY, []);
+  if (!Array.isArray(parsed)) return [];
+  return parsed
+    .filter((v): v is string => typeof v === 'string' && v.trim().length > 0)
+    .slice(0, MAX_RECENT_SEARCHES);
 }
 
 function saveRecentSearches(items: string[]) {
-  if (typeof window === 'undefined') return;
-  try {
-    window.localStorage.setItem(RECENT_SEARCHES_KEY, JSON.stringify(items));
-  } catch {
-    // Ignore storage quota errors
-  }
+  writeStorageJson(RECENT_SEARCHES_KEY, items);
 }
 
 interface SearchBarProps {

@@ -3,6 +3,7 @@ import type { MangaChapterItem, MangaListItem } from '../../types.ts';
 import {
   getCachedSlugMatch,
   mdToHookSlugCache,
+  setBoundedLru,
   setCachedSlugMatch,
   type ResolvedHookCard,
 } from './cache.ts';
@@ -177,11 +178,7 @@ export async function resolveMdToHookSlug(
 
   const match = await resolveOnMangaHook(`${origin}:${mdUuid}`, candidates);
   if (match?.id) {
-    if (mdToHookSlugCache.size >= 2000) {
-      const oldestKey = mdToHookSlugCache.keys().next().value;
-      if (oldestKey) mdToHookSlugCache.delete(oldestKey);
-    }
-    mdToHookSlugCache.set(mdUuid, match.id);
+    setBoundedLru(mdToHookSlugCache, mdUuid, match.id, 2000);
     return match.id;
   }
   return null;

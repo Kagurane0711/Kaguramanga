@@ -31,6 +31,18 @@ function promoteLru<K, V>(map: Map<K, V>, key: K, value: V) {
   map.set(key, value);
 }
 
+export function setBoundedLru<K, V>(map: Map<K, V>, key: K, value: V, maxEntries: number) {
+  if (map.has(key)) {
+    map.delete(key);
+  } else if (map.size >= maxEntries) {
+    const oldestKey = map.keys().next().value;
+    if (oldestKey !== undefined) {
+      map.delete(oldestKey);
+    }
+  }
+  map.set(key, value);
+}
+
 export function getCached<T>(key: string): T | null {
   const hit = responseCache.get(key);
   if (!hit) return null;
@@ -46,18 +58,17 @@ export function getCached<T>(key: string): T | null {
 }
 
 export function setCached<T>(key: string, value: T, freshMs: number, staleMs = freshMs * 4) {
-  if (responseCache.has(key)) {
-    responseCache.delete(key);
-  } else if (responseCache.size >= MAX_RESPONSE_CACHE_ENTRIES) {
-    const oldestKey = responseCache.keys().next().value;
-    if (oldestKey) responseCache.delete(oldestKey);
-  }
   const now = Date.now();
-  responseCache.set(key, {
-    value,
-    freshUntil: now + freshMs,
-    staleUntil: now + Math.max(freshMs, staleMs),
-  });
+  setBoundedLru(
+    responseCache,
+    key,
+    {
+      value,
+      freshUntil: now + freshMs,
+      staleUntil: now + Math.max(freshMs, staleMs),
+    },
+    MAX_RESPONSE_CACHE_ENTRIES
+  );
 }
 
 export function canBypassCache(key: string): boolean {
@@ -66,13 +77,7 @@ export function canBypassCache(key: string): boolean {
   if (now - last < FORCE_REFRESH_COOLDOWN_MS) {
     return false;
   }
-  if (forceRefreshCooldowns.has(key)) {
-    forceRefreshCooldowns.delete(key);
-  } else if (forceRefreshCooldowns.size >= MAX_COOLDOWN_ENTRIES) {
-    const oldestKey = forceRefreshCooldowns.keys().next().value;
-    if (oldestKey) forceRefreshCooldowns.delete(oldestKey);
-  }
-  forceRefreshCooldowns.set(key, now);
+  setBoundedLru(forceRefreshCooldowns, key, now, MAX_COOLDOWN_ENTRIES);
   return true;
 }
 
@@ -133,11 +138,10 @@ export function getCachedSlugMatch(key: string): { hit: boolean; value: Resolved
 }
 
 export function setCachedSlugMatch(key: string, value: ResolvedHookCard | null) {
-  if (slugMatchCache.has(key)) {
-    slugMatchCache.delete(key);
-  } else if (slugMatchCache.size >= MAX_SLUG_CACHE_ENTRIES) {
-    const oldestKey = slugMatchCache.keys().next().value;
-    if (oldestKey) slugMatchCache.delete(oldestKey);
-  }
-  slugMatchCache.set(key, { value, expiresAt: Date.now() + 12 * 60 * 60 * 1000 });
+  setBoundedLru(
+    slugMatchCache,
+    key,
+    { value, expiresAt: Date.now() + 12 * 60 * 60 * 1000 },
+    MAX_SLUG_CACHE_ENTRIES
+  );
 }

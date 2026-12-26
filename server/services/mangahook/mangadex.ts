@@ -15,6 +15,26 @@ import {
   toProxyImageUrl,
 } from './utils.ts';
 
+const MANGADEX_HEADERS = {
+  'User-Agent': 'KaguraMangaReader/1.0',
+  Accept: 'application/json',
+};
+
+export async function fetchMangaDexJson<T>(
+  path: string,
+  timeoutMs = 10_000,
+  errorLabel = 'MangaDex'
+): Promise<T> {
+  const res = await fetch(`${MANGADEX_API_BASE}${path}`, {
+    headers: MANGADEX_HEADERS,
+    signal: AbortSignal.timeout(timeoutMs),
+  });
+  if (!res.ok) {
+    throw new Error(`${errorLabel} HTTP ${res.status}`);
+  }
+  return (await res.json()) as T;
+}
+
 export interface MangaDexTag {
   id: string;
   attributes: {
@@ -88,12 +108,11 @@ export async function getMangaDexTagMap(): Promise<Map<string, string>> {
   const cached = getCached<Map<string, string>>('md:tags');
   if (cached) return cached;
 
-  const res = await fetch(`${MANGADEX_API_BASE}/manga/tag`, {
-    headers: { 'User-Agent': 'KaguraMangaReader/1.0', Accept: 'application/json' },
-    signal: AbortSignal.timeout(10_000),
-  });
-  if (!res.ok) throw new Error(`MangaDex tag HTTP ${res.status}`);
-  const json = (await res.json()) as { data?: MangaDexTag[] };
+  const json = await fetchMangaDexJson<{ data?: MangaDexTag[] }>(
+    '/manga/tag',
+    10_000,
+    'MangaDex tag'
+  );
   const map = new Map<string, string>();
   for (const tag of json.data || []) {
     const en = tag.attributes?.name?.en;
@@ -177,14 +196,9 @@ export async function fetchMangaDexStats(ids: string[]): Promise<Record<string, 
   try {
     const qs = new URLSearchParams();
     for (const id of ids) qs.append('manga[]', id);
-    const res = await fetch(`${MANGADEX_API_BASE}/statistics/manga?${qs.toString()}`, {
-      headers: { 'User-Agent': 'KaguraMangaReader/1.0', Accept: 'application/json' },
-      signal: AbortSignal.timeout(3_500),
-    });
-    if (!res.ok) return {};
-    const json = (await res.json()) as {
+    const json = await fetchMangaDexJson<{
       statistics?: Record<string, { follows?: number }>;
-    };
+    }>(`/statistics/manga?${qs.toString()}`, 3_500, 'MangaDex stats');
     const out: Record<string, number> = {};
     for (const [id, stat] of Object.entries(json.statistics || {})) {
       if (typeof stat?.follows === 'number') {
@@ -210,14 +224,11 @@ export async function fetchMangaDexSeries(
       qs.append('includes[]', 'cover_art');
       qs.append('includes[]', 'author');
       qs.append('includes[]', 'artist');
-      const res = await fetch(`${MANGADEX_API_BASE}/manga/${encodeURIComponent(mdUuid)}?${qs.toString()}`, {
-        headers: { 'User-Agent': 'KaguraMangaReader/1.0', Accept: 'application/json' },
-        signal: AbortSignal.timeout(10_000),
-      });
-      if (!res.ok) {
-        throw new Error(`MangaDex series HTTP ${res.status}`);
-      }
-      const json = (await res.json()) as { data?: MangaDexListItem };
+      const json = await fetchMangaDexJson<{ data?: MangaDexListItem }>(
+        `/manga/${encodeURIComponent(mdUuid)}?${qs.toString()}`,
+        10_000,
+        'MangaDex series'
+      );
       if (!json.data) throw new Error('MangaDex series not found');
       return json.data;
     },
@@ -245,29 +256,28 @@ export async function fetchMangaDexChapters(
         qs.set(`order[${orderField}]`, 'desc');
         qs.set('limit', String(limit));
         qs.set('offset', String(offset));
-        const res = await fetch(
-          `${MANGADEX_API_BASE}/manga/${encodeURIComponent(mdUuid)}/feed?${qs.toString()}`,
-          {
-            headers: { 'User-Agent': 'KaguraMangaReader/1.0', Accept: 'application/json' },
-            signal: AbortSignal.timeout(10_000),
-          }
-        );
-        if (!res.ok) return { data: [], total: 0 };
-        const json = (await res.json()) as { data?: MangaDexFeedChapter[]; total?: number };
-        return {
-          data: json.data || [],
-          total: typeof json.total === 'number' ? json.total : 0,
-        };
+        try {
+          const json = await fetchMangaDexJson<{ data?: MangaDexFeedChapter[]; total?: number }>(
+            `/manga/${encodeURIComponent(mdUuid)}/feed?${qs.toString()}`,
+            10_000,
+            'MangaDex feed'
+          );
+          return {
+            data: json.data || [],
+            total: typeof json.total === 'number' ? json.total : 0,
+          };
+        } catch {
+          return { data: [], total: 0 };
+        }
       };
 
-      // Fetch newest chapter-ordered page and newest publishAt batch in parallel so daily drops always show immediately
       const [firstPage, latestPublished] = await Promise.all([
         fetchFeedBatch('chapter', 500, 0),
-        fetchFeedBatch('publishAt', 50, 0).catch(() => ({ data: [] as MangaDexFeedChapter[], total: 0 })),
+        fetchFeedBatch('publishAt', 50, 0),
       ]);
 
       const collected: MangaDexFeedChapter[] = [...latestPublished.data, ...firstPage.data];
-      const maxPages = 4; // Up to 2,000 English chapters while keeping latency bounded
+      const maxPages = 4;
       if (firstPage.total > 500) {
         const extraOffsets: number[] = [];
         for (let pageIdx = 1; pageIdx < maxPages; pageIdx++) {
@@ -276,12 +286,7 @@ export async function fetchMangaDexChapters(
           extraOffsets.push(nextOffset);
         }
         const extraBatches = await Promise.all(
-          extraOffsets.map((off) =>
-            fetchFeedBatch('chapter', 500, off).catch(() => ({
-              data: [] as MangaDexFeedChapter[],
-              total: 0,
-            }))
-          )
+          extraOffsets.map((off) => fetchFeedBatch('chapter', 500, off))
         );
         for (const batch of extraBatches) {
           collected.push(...batch.data);
@@ -292,7 +297,6 @@ export async function fetchMangaDexChapters(
         (c) => !c.attributes.externalUrl && (c.attributes.pages ?? 0) > 0
       );
 
-      // Deduplicate same chapter number by keeping the upload with the most pages (tie-break by newest date)
       const byChapterKey = new Map<string, MangaDexFeedChapter>();
       for (const ch of raw) {
         const key = ch.attributes.chapter?.trim() || ch.id;
@@ -341,17 +345,11 @@ export async function fetchMangaDexChapters(
 export async function fetchMangaDexChapterImages(
   chapterUuid: string
 ): Promise<ChapterDetailResponse['images']> {
-  const res = await fetch(
-    `${MANGADEX_API_BASE}/at-home/server/${encodeURIComponent(chapterUuid)}`,
-    {
-      headers: { 'User-Agent': 'KaguraMangaReader/1.0', Accept: 'application/json' },
-      signal: AbortSignal.timeout(12_000),
-    }
+  const json = await fetchMangaDexJson<MangaDexAtHomeResponse>(
+    `/at-home/server/${encodeURIComponent(chapterUuid)}`,
+    12_000,
+    'MangaDex chapter server'
   );
-  if (!res.ok) {
-    throw new Error(`MangaDex chapter server HTTP ${res.status}`);
-  }
-  const json = (await res.json()) as MangaDexAtHomeResponse;
   const baseUrl = (json.baseUrl || '').replace(/\/+$/, '');
   const hash = json.chapter?.hash || '';
   const files = json.chapter?.data || json.chapter?.dataSaver || [];
