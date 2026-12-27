@@ -144,10 +144,11 @@ export function createApiRouter() {
     try {
       const q = sanitizeText(req.query.q, 120);
       const page = Number(req.query.page ?? 1);
+      const limit = req.query.limit !== undefined ? Number(req.query.limit) : undefined;
       if (!q) {
         return res.json({ authors: [], metaData: { total: 0, totalPages: 1 } });
       }
-      const data = await searchAuthors(q, page);
+      const data = await searchAuthors(q, page, limit);
       res.setHeader(
         'Cache-Control',
         'public, max-age=60, s-maxage=300, stale-while-revalidate=1800'

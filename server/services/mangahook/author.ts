@@ -1,5 +1,5 @@
 import type { AuthorSearchItem, AuthorSearchResponse, AuthorWorksResponse } from '../../types.ts';
-import { cachedFetch } from './cache.ts';
+import { cachedFetch, setCached } from './cache.ts';
 import { MANGADEX_MAX_WINDOW } from './constants.ts';
 import {
   fetchMangaDexJson,
@@ -12,6 +12,9 @@ import { dedupeById, normalizeTitle, scoreTitleMatch } from './utils.ts';
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const PAGE_SIZE = 24;
+const AUTHOR_TOTAL_FRESH_MS = 10 * 60_000;
+const AUTHOR_TOTAL_STALE_MS = 30 * 60_000;
+const EXACT_COUNT_CONCURRENCY = 4;
 
 interface MangaDexAuthorItem {
   id: string;
@@ -31,6 +34,60 @@ interface MangaDexAuthorListResponse {
 
 function stripParenthetical(raw: string): string {
   return raw.replace(/\s*\([^)]*\)\s*/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
+function buildAuthorWorksParams(authorId: string, limit: number, offset = 0): URLSearchParams {
+  const qs = new URLSearchParams();
+  qs.set('authorOrArtist', authorId);
+  qs.append('includes[]', 'cover_art');
+  qs.append('contentRating[]', 'safe');
+  qs.append('contentRating[]', 'suggestive');
+  qs.set('order[followedCount]', 'desc');
+  qs.set('limit', String(limit));
+  qs.set('offset', String(offset));
+  return qs;
+}
+
+async function fetchAuthorExactWorksCount(authorId: string): Promise<number | undefined> {
+  try {
+    return await cachedFetch<number>(
+      `md:author-total:${authorId}`,
+      AUTHOR_TOTAL_FRESH_MS,
+      AUTHOR_TOTAL_STALE_MS,
+      async () => {
+        const qs = new URLSearchParams();
+        qs.set('authorOrArtist', authorId);
+        qs.append('contentRating[]', 'safe');
+        qs.append('contentRating[]', 'suggestive');
+        qs.set('limit', '1');
+        const json = await fetchMangaDexJson<MangaDexListResponse>(
+          `/manga?${qs.toString()}`,
+          5_000,
+          'MangaDex author total'
+        );
+        if (typeof json.total !== 'number' || json.total < 0) {
+          throw new Error('Missing total count');
+        }
+        return json.total;
+      }
+    );
+  } catch {
+    return undefined;
+  }
+}
+
+async function resolveExactCounts(ids: string[]): Promise<Map<string, number>> {
+  const totals = new Map<string, number>();
+  for (let i = 0; i < ids.length; i += EXACT_COUNT_CONCURRENCY) {
+    const batch = ids.slice(i, i + EXACT_COUNT_CONCURRENCY);
+    const results = await Promise.all(
+      batch.map(async (id) => ({ id, count: await fetchAuthorExactWorksCount(id) }))
+    );
+    for (const { id, count } of results) {
+      if (typeof count === 'number') totals.set(id, count);
+    }
+  }
+  return totals;
 }
 
 async function resolveAuthorByName(name: string): Promise<MangaDexAuthorItem | null> {
@@ -69,43 +126,61 @@ async function resolveAuthorByName(name: string): Promise<MangaDexAuthorItem | n
 
 export async function searchAuthors(
   query: string,
-  page = 1
+  page = 1,
+  limit = PAGE_SIZE
 ): Promise<AuthorSearchResponse> {
   const cleanQuery = query.trim().slice(0, 120);
   const cleanPage = Math.max(1, Math.floor(Number(page) || 1));
+  const pageSize = Math.max(1, Math.min(PAGE_SIZE, Math.floor(Number(limit) || PAGE_SIZE)));
   if (!cleanQuery) {
     return { authors: [], metaData: { total: 0, totalPages: 1 } };
   }
 
-  const cacheKey = `author-search:${cleanQuery.toLowerCase()}:${cleanPage}`;
+  const cacheKey = `author-search:${cleanQuery.toLowerCase()}:${cleanPage}:${pageSize}`;
   return cachedFetch<AuthorSearchResponse>(
     cacheKey,
     2 * 60_000,
     10 * 60_000,
     async () => {
-      const offset = (cleanPage - 1) * PAGE_SIZE;
+      const offset = (cleanPage - 1) * pageSize;
       if (offset >= MANGADEX_MAX_WINDOW) {
         return { authors: [], metaData: { total: 0, totalPages: 1 } };
       }
 
       const json = await fetchMangaDexJson<MangaDexAuthorListResponse>(
-        `/author?name=${encodeURIComponent(cleanQuery)}&limit=${PAGE_SIZE}&offset=${offset}`,
+        `/author?name=${encodeURIComponent(cleanQuery)}&limit=${pageSize}&offset=${offset}`,
         8_000,
         'MangaDex author search'
       );
 
       const raw = json.data || [];
       const total = typeof json.total === 'number' && json.total >= 0 ? json.total : raw.length;
-      const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+      const totalPages = Math.max(1, Math.ceil(total / pageSize));
       const targetNorm = normalizeTitle(cleanQuery);
 
-      const mapped: AuthorSearchItem[] = raw
-        .map((item) => {
-          const name = item.attributes?.name?.trim() || '';
-          const worksCount = (item.relationships || []).filter((r) => r.type === 'manga').length;
-          return { id: item.id, name, worksCount };
-        })
-        .filter((item) => Boolean(item.id && item.name));
+      const dedupedRaw = dedupeById(
+        raw
+          .map((item) => ({
+            id: item.id,
+            name: item.attributes?.name?.trim() || '',
+            relCount: (item.relationships || []).filter((r) => r.type === 'manga').length,
+          }))
+          .filter((item) => Boolean(item.id && item.name))
+      );
+
+      // Query MangaDex `/manga?authorOrArtist=...&limit=1` so displayed work counts
+      // match AuthorPage totals instead of stale/capped `/author` relationship arrays.
+      const exactCounts = await resolveExactCounts(dedupedRaw.map((item) => item.id));
+
+      const mapped: Array<AuthorSearchItem & { sortHint: number }> = dedupedRaw.map((item) => {
+        const exact = exactCounts.get(item.id);
+        return {
+          id: item.id,
+          name: item.name,
+          ...(typeof exact === 'number' ? { worksCount: exact } : {}),
+          sortHint: typeof exact === 'number' ? exact : item.relCount,
+        };
+      });
 
       // Bubble exact/strong matches and more prolific creators to the top of the page
       mapped.sort((a, b) => {
@@ -115,12 +190,12 @@ export async function searchAuthors(
         const aScore = scoreTitleMatch(stripParenthetical(a.name), [cleanQuery]);
         const bScore = scoreTitleMatch(stripParenthetical(b.name), [cleanQuery]);
         if (Math.abs(aScore - bScore) >= 0.25) return bScore - aScore;
-        if (a.worksCount !== b.worksCount) return b.worksCount - a.worksCount;
+        if (a.sortHint !== b.sortHint) return b.sortHint - a.sortHint;
         return bScore - aScore;
       });
 
       return {
-        authors: dedupeById(mapped),
+        authors: mapped.map(({ sortHint: _, ...rest }) => rest),
         metaData: { total, totalPages },
       };
     }
@@ -176,15 +251,7 @@ export async function fetchAuthorWorks(params: {
         };
       }
 
-      const qs = new URLSearchParams();
-      qs.set('authorOrArtist', authorId);
-      qs.append('includes[]', 'cover_art');
-      qs.append('contentRating[]', 'safe');
-      qs.append('contentRating[]', 'suggestive');
-      qs.set('order[followedCount]', 'desc');
-      qs.set('limit', String(PAGE_SIZE));
-      qs.set('offset', String(offset));
-
+      const qs = buildAuthorWorksParams(authorId, PAGE_SIZE, offset);
       const mdData = await fetchMangaDexJson<MangaDexListResponse>(
         `/manga?${qs.toString()}`,
         10_000,
@@ -204,6 +271,14 @@ export async function fetchAuthorWorks(params: {
       const totalStories =
         typeof mdData.total === 'number' && mdData.total >= 0 ? mdData.total : items.length;
       const totalPages = Math.max(1, Math.ceil(totalStories / PAGE_SIZE));
+
+      // Keep exact total cache warm so author search cards match AuthorPage totals
+      setCached(
+        `md:author-total:${authorId}`,
+        totalStories,
+        AUTHOR_TOTAL_FRESH_MS,
+        AUTHOR_TOTAL_STALE_MS
+      );
 
       if (items.length === 0) {
         return {

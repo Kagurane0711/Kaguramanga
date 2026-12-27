@@ -102,7 +102,7 @@ export default function SearchBar({
     const timer = window.setTimeout(() => {
       if (searchMode === 'author') {
         mangaApi
-          .searchAuthors(clean, 1)
+          .searchAuthors(clean, 1, 6)
           .then(({ data }) => {
             if (requestSeqRef.current !== seq) return;
             setSuggestions([]);
@@ -123,7 +123,7 @@ export default function SearchBar({
         .catch(() => [] as MangaListItem[]);
 
       const authorReq = mangaApi
-        .searchAuthors(clean, 1)
+        .searchAuthors(clean, 1, MAX_AUTHOR_SUGGESTIONS)
         .then(({ data }) =>
           Array.isArray(data.authors) ? data.authors.slice(0, MAX_AUTHOR_SUGGESTIONS) : []
         )
@@ -283,7 +283,7 @@ export default function SearchBar({
                           <span className="text-xs font-semibold text-zinc-900 dark:text-zinc-100 truncate flex-1 min-w-0">
                             {author.name}
                           </span>
-                          {author.worksCount > 0 && (
+                          {typeof author.worksCount === 'number' && author.worksCount > 0 && (
                             <span className="text-[11px] font-mono-nums text-zinc-400 dark:text-zinc-500 shrink-0">
                               {`${author.worksCount} ${author.worksCount === 1 ? 'work' : 'works'}`}
                             </span>

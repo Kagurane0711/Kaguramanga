@@ -18,6 +18,7 @@ import {
   type MangaDexListResponse,
 } from './mangadex.ts';
 import {
+  cleanSynopsis,
   dedupeById,
   extractSlugFromHref,
   fetchHtml,
@@ -386,13 +387,11 @@ export async function fetchMangaList(
         const rawImage = imgEl.attr('data-src') || imgEl.attr('src') || '';
         const chapter = card.find('.list-story-item-wrap-chapter').first().text().trim() || 'Latest';
         const view = card.find('.aye_icon').first().text().trim() || '—';
-        const description = card
-          .find('p')
-          .first()
-          .text()
-          .replace(/\s+/g, ' ')
-          .replace(/More\.?\s*$/i, '')
-          .trim();
+        const descEl = card.find('p').first();
+        const description = cleanSynopsis(descEl.html() || descEl.text()).replace(
+          /More\.?\s*$/i,
+          ''
+        ).trim();
 
         mangaList.push({
           id,

@@ -20,6 +20,7 @@ import {
 import { fetchAllChapters, resolveMdToHookSlug } from './resolver.ts';
 import {
   UpstreamHttpError,
+  cleanSynopsis,
   dedupeById,
   fetchHtml,
   fetchJson,
@@ -58,7 +59,7 @@ export async function fetchMangaDetail(
       ...data,
       id,
       imageUrl: toProxyImageUrl(data.imageUrl),
-      description: data.description || '',
+      description: cleanSynopsis(data.description, { preserveNewlines: true }),
       genres: Array.from(new Set((data.genres || []).map((g) => g.trim()).filter(Boolean))),
       chapterList: sortChaptersDesc(dedupeById(data.chapterList || [])),
     };
@@ -131,7 +132,9 @@ export async function fetchMangaDetail(
           status: formatMangaDexStatus(series.attributes.status),
           updated: pickNewestDateLabel(formatShortDate(series.attributes.updatedAt), chapterList),
           view: follows !== undefined ? formatCompactCount(follows) : '—',
-          description: extractMangaDexDescription(series) || 'No synopsis available.',
+          description:
+            extractMangaDexDescription(series, { preserveNewlines: true }) ||
+            'No synopsis available.',
           genres,
           chapterList,
           ...(misnumberedChapters.length > 0 ? { misnumberedChapters } : {}),
@@ -181,7 +184,9 @@ export async function fetchMangaDetail(
 
       const contentBox = $('#contentBox').clone();
       contentBox.find('h2').remove();
-      const description = contentBox.text().replace(/\s+/g, ' ').trim() || 'No synopsis available.';
+      const rawContent = contentBox.html() || contentBox.text();
+      const description =
+        cleanSynopsis(rawContent, { preserveNewlines: true }) || 'No synopsis available.';
 
       let chapterList = sortChaptersDesc(dedupeById(apiChapters));
       if (chapterList.length === 0) {

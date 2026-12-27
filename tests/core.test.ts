@@ -13,6 +13,7 @@ import {
 } from '../server/services/mangahook/imageMeta.ts';
 import {
   UpstreamHttpError,
+  cleanSynopsis,
   dedupeById,
   extractSlugFromHref,
   mergeChapterSources,
@@ -266,6 +267,33 @@ describe('mangahook.utils splitMisnumberedChapters', () => {
     const res = splitMisnumberedChapters(chapters);
     assert.deepEqual(res.chapterList.map((c) => c.id), ['c31-3', 'c31-2', 'c30-1', 'c30', 'c29']);
     assert.deepEqual(res.misnumberedChapters, []);
+  });
+});
+
+describe('mangahook.utils cleanSynopsis', () => {
+  it('decodes HTML entities, strips tags, dividers, and empty Markdown links', () => {
+    const raw =
+      'Yukihira Souma&#039;s dream in his father&amp;#039;s restaurant. Can Souma survive? <br> ___<br> <b>Collaborator:</b> [Morisaki Yuki]()';
+    assert.equal(
+      cleanSynopsis(raw, { preserveNewlines: true }),
+      "Yukihira Souma's dream in his father's restaurant. Can Souma survive?\n\nCollaborator: Morisaki Yuki"
+    );
+    assert.equal(
+      cleanSynopsis(raw),
+      "Yukihira Souma's dream in his father's restaurant. Can Souma survive? Collaborator: Morisaki Yuki"
+    );
+  });
+
+  it('cleans MangaDex Markdown links, bold text, and inline divider rules', () => {
+    const raw = 'Great series!  \n___\n**Collaborator:** [Morisaki Yuki](https://example.com)';
+    assert.equal(
+      cleanSynopsis(raw, { preserveNewlines: true }),
+      'Great series!\n\nCollaborator: Morisaki Yuki'
+    );
+  });
+
+  it('preserves literal < comparisons and hearts while stripping HTML tags', () => {
+    assert.equal(cleanSynopsis('Rated <3 and < 10 <i>today</i>!'), 'Rated <3 and < 10 today!');
   });
 });
 

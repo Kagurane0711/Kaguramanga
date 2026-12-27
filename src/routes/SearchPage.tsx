@@ -215,7 +215,7 @@ export default function SearchPage() {
                         {author.name}
                       </p>
                       <p className="text-xs text-zinc-500 dark:text-zinc-400 font-mono-nums mt-0.5">
-                        {author.worksCount > 0
+                        {typeof author.worksCount === 'number' && author.worksCount > 0
                           ? `${author.worksCount} ${author.worksCount === 1 ? 'listed work' : 'listed works'}`
                           : 'View profile'}
                       </p>

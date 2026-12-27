@@ -7,6 +7,7 @@ import { cachedFetch, getCached, setCached } from './cache.ts';
 import { MANGADEX_API_BASE } from './constants.ts';
 import {
   UpstreamHttpError,
+  cleanSynopsis,
   dedupeById,
   formatCompactCount,
   formatShortDate,
@@ -165,16 +166,15 @@ export function extractMangaDexCover(item: MangaDexListItem): string {
   return toProxyImageUrl(`https://uploads.mangadex.org/covers/${item.id}/${fileName}.512.jpg`);
 }
 
-export function extractMangaDexDescription(item: MangaDexListItem): string {
+export function extractMangaDexDescription(
+  item: MangaDexListItem,
+  options: { preserveNewlines?: boolean } = {}
+): string {
   const raw =
     item.attributes.description?.en ||
     Object.values(item.attributes.description || {})[0] ||
     '';
-  return raw
-    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
-    .replace(/[*_`>#]/g, '')
-    .replace(/\s+/g, ' ')
-    .trim();
+  return cleanSynopsis(raw, options);
 }
 
 export function extractPrimaryTitle(item: MangaDexListItem, origin: 'manga' | 'manhwa'): string {

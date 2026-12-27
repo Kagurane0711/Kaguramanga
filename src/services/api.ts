@@ -371,10 +371,12 @@ export const mangaApi = {
     );
   },
 
-  searchAuthors: async (query: string, page = 1) => {
+  searchAuthors: async (query: string, page = 1, limit?: number) => {
     const cleanQuery = query.trim();
     const cleanPage = Math.max(1, Math.floor(Number(page) || 1));
-    const key = `author-search:${cleanQuery.toLowerCase()}:${cleanPage}`;
+    const cleanLimit =
+      limit !== undefined ? Math.max(1, Math.min(24, Math.floor(Number(limit) || 24))) : undefined;
+    const key = `author-search:${cleanQuery.toLowerCase()}:${cleanPage}:${cleanLimit ?? 'default'}`;
     return cachedClientGet<AuthorSearchResponse>(
       key,
       2 * 60_000,
@@ -382,6 +384,7 @@ export const mangaApi = {
         fetchJson<AuthorSearchResponse>('/author/search', {
           q: cleanQuery,
           page: cleanPage,
+          limit: cleanLimit,
         }),
       { staleMs: 10 * 60_000 }
     );

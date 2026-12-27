@@ -287,6 +287,101 @@ export function splitMisnumberedChapters(
   };
 }
 
+const NAMED_HTML_ENTITIES: Record<string, string> = {
+  nbsp: ' ',
+  amp: '&',
+  quot: '"',
+  apos: "'",
+  lt: '<',
+  gt: '>',
+  rsquo: "'",
+  lsquo: "'",
+  rdquo: '"',
+  ldquo: '"',
+  ndash: '–',
+  mdash: '—',
+  hellip: '…',
+  copy: '©',
+  reg: '®',
+  trade: '™',
+  times: '×',
+  eacute: 'é',
+};
+
+function decodeHtmlEntities(input: string): string {
+  let out = input;
+  // Run up to 2 passes to handle double-encoded entities like &amp;#039;
+  for (let pass = 0; pass < 2; pass++) {
+    const next = out.replace(/&(#x[0-9a-f]+|#[0-9]+|[a-z]+);/gi, (match, entity: string) => {
+      const lower = entity.toLowerCase();
+      if (lower.startsWith('#x')) {
+        const cp = parseInt(lower.slice(2), 16);
+        return cp > 0 && cp <= 0x10ffff && (cp < 0xd800 || cp > 0xdfff)
+          ? String.fromCodePoint(cp)
+          : '';
+      }
+      if (lower.startsWith('#')) {
+        const cp = parseInt(lower.slice(1), 10);
+        return cp > 0 && cp <= 0x10ffff && (cp < 0xd800 || cp > 0xdfff)
+          ? String.fromCodePoint(cp)
+          : '';
+      }
+      return NAMED_HTML_ENTITIES[lower] ?? match;
+    });
+    if (next === out) break;
+    out = next;
+  }
+  return out;
+}
+
+/**
+ * Strips HTML entities, inline/block HTML tags, Markdown links (including empty
+ * `[Name]()` links), divider rules (`___`, `---`), and formatting artifacts from
+ * upstream manga synopses.
+ */
+export function cleanSynopsis(
+  raw?: string,
+  options: { preserveNewlines?: boolean } = {}
+): string {
+  if (!raw) return '';
+  const { preserveNewlines = false } = options;
+
+  let text = decodeHtmlEntities(raw);
+
+  // Convert break/block HTML tags into newlines before stripping remaining tags
+  text = text
+    .replace(/<\s*br\s*\/?>/gi, '\n')
+    .replace(/<\s*hr\s*\/?>/gi, '\n')
+    .replace(/<\/?\s*(?:p|div|li|h[1-6]|blockquote)\b[^>]*>/gi, '\n')
+    // Strip remaining HTML tags without touching text like "<3" or "< 10"
+    .replace(/<\/?[a-zA-Z][a-zA-Z0-9-]*(?:\s[^<>]*)?\/?>/g, '');
+
+  // Strip Markdown links (including empty `[Name]()`) and reference links
+  text = text
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+    .replace(/\[([^\]]+)\]\[[^\]]*\]/g, '$1')
+    // Replace horizontal divider rules (e.g. "___", "---", "***") with a break
+    .replace(/_{3,}|-{3,}|={3,}|~{3,}|\*{3,}/g, '\n')
+    // Remove common Markdown formatting markers while keeping normal prose hyphens/underscores
+    .replace(/\*\*([^*]+)\*\*/g, '$1')
+    .replace(/__([^_]+)__/g, '$1')
+    .replace(/~~([^~]+)~~/g, '$1')
+    .replace(/^\s{0,3}(?:#{1,6}|>)\s*/gm, '')
+    .replace(/[`*]/g, '');
+
+  if (preserveNewlines) {
+    return text
+      .replace(/\r\n?/g, '\n')
+      .split('\n')
+      .map((line) => line.replace(/[ \t\f\v]+/g, ' ').trim())
+      .join('\n')
+      .replace(/\n{3,}/g, '\n\n')
+      .trim();
+  }
+
+  return text.replace(/\s+/g, ' ').trim();
+}
+
 export function normalizeTitle(str: string): string {
   return str
     .toLowerCase()

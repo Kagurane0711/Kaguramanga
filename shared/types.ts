@@ -96,7 +96,7 @@ export interface AuthorWorksResponse {
 export interface AuthorSearchItem {
   id: string;
   name: string;
-  worksCount: number;
+  worksCount?: number;
 }
 
 export interface AuthorSearchResponse {
